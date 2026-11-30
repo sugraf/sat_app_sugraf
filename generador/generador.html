@@ -252,6 +252,14 @@
           <label class="checkbox-item"><input type="checkbox" id="ni_rev"> Revisar</label>
         </div>
 
+        <!-- Solo Master: si el aviso ya se ha introducido en Pirineos, se crea con «Pirineos» = SI. -->
+        <div id="zona-pirineos" style="display:none;">
+          <label>Pirineos</label>
+          <div class="checkbox-group">
+            <label class="checkbox-item"><input type="checkbox" id="ni_pirineos"> Pirineos (ya introducido en Pirineos)</label>
+          </div>
+        </div>
+
         <button type="submit" class="btn" id="btn-save-inc">Crear Aviso</button>
       </form>
     </div>
@@ -275,6 +283,7 @@
         opcionesAsignado.map(t => `<option value="${t}">${t}${t === currentUser ? ' (yo)' : ''}</option>`).join('');
       document.getElementById("zona-asignado").style.display = "";
     }
+    if (currentUser === "Master") document.getElementById("zona-pirineos").style.display = "";
     document.getElementById("zona-usuario").style.display = "flex";
 
     function toggleUserMenu() {
@@ -629,6 +638,7 @@
         presupuesto: document.getElementById('ni_pre').checked,
         piezas: document.getElementById('ni_piezas').checked,
         asignado: document.getElementById('ni_asignado').value || '',
+        pirineos: currentUser === "Master" && document.getElementById('ni_pirineos').checked,
         creado_por: currentUser
       };
 

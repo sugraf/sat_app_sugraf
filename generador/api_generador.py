@@ -69,6 +69,8 @@ class NuevoAviso(BaseModel):
     reclama: bool
     presupuesto: bool
     piezas: bool
+    # Solo Master: el aviso ya está introducido en Pirineos y se crea con «PIRINEOS» = SI.
+    pirineos: bool = False
 
 @router.get("/clientes-maquinas")
 def listar_clientes_maquinas():
@@ -239,6 +241,9 @@ def crear_aviso(aviso: NuevoAviso):
             if aviso.creado_por != 'Master' and aviso.creado_por != asignado:
                 raise HTTPException(status_code=403, detail="Solo puedes asignarte el aviso a ti mismo (Master puede asignarlo a cualquiera).")
 
+        if aviso.pirineos and aviso.creado_por != 'Master':
+            raise HTTPException(status_code=403, detail="Solo Master puede crear un aviso marcado como introducido en Pirineos.")
+
         file_id, df = _descargar_excel_por_nombre(drive, 'Avisos Sin Tratar.xlsx')
 
         for col in cols:
@@ -257,7 +262,7 @@ def crear_aviso(aviso: NuevoAviso):
             'MÁQUINA': aviso.maquina, 'EQUIPO': aviso.equipo, 'MARCA': aviso.marca, 'MODELO': aviso.modelo,
             'Nº SERIE': aviso.n_serie, 'F. GARANTÍA': aviso.f_garan, 'F. INSTALACIÓN': aviso.f_instal, 'DESCRIPCIÓN': aviso.descripcion,
             'EMAIL CLIENTE': aviso.email.strip(),
-            'ASIGNADO A': 'Pendiente', 'PIRINEOS': 'NO',
+            'ASIGNADO A': 'Pendiente', 'PIRINEOS': 'SI' if aviso.pirineos else 'NO',
             'URGENTE': 'SI' if aviso.urgente else 'NO', 
             'GARANTÍA': 'SI' if aviso.garantia else 'NO',
             'MANTENIMIENTO': 'SI' if aviso.mantenimiento else 'NO',
