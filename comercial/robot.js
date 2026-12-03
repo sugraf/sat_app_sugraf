@@ -163,8 +163,8 @@
   const dock = document.createElement('div');
   dock.className = 'sbot-dock';
   dock.innerHTML = `
-    <button type="button" class="sbot-fab" title="Asistente comercial" aria-label="Abrir asistente">${ROBOT}</button>
-    <button type="button" class="sbot-switch" role="switch" aria-label="Control del asistente" title="Permite que el asistente use la aplicación por ti">
+    <button type="button" class="sbot-fab" title="Cayetano, asistente comercial" aria-label="Abrir a Cayetano">${ROBOT}</button>
+    <button type="button" class="sbot-switch" role="switch" aria-label="Control de Cayetano" title="Permite que Cayetano use la aplicación por ti">
       <span class="sbot-pista"></span>
     </button>`;
   const fab = dock.querySelector('.sbot-fab');
@@ -175,7 +175,7 @@
   panel.innerHTML = `
     <div class="sbot-head">
       <div class="sbot-avatar">${ROBOT}</div>
-      <div class="sbot-titulo"><strong>Asistente comercial</strong><small class="sbot-viendo"></small></div>
+      <div class="sbot-titulo"><strong>Cayetano</strong><small class="sbot-viendo"></small></div>
       <button type="button" class="sbot-web" aria-pressed="false"></button>
       <button type="button" class="sbot-nueva" title="Empezar una conversación nueva">Nueva</button>
       <button type="button" class="sbot-cerrar" aria-label="Cerrar">&times;</button>
@@ -262,8 +262,8 @@
 
   function pintarModos() {
     $switch.setAttribute('aria-checked', modoControl ? 'true' : 'false');
-    $switch.title = modoControl ? 'El asistente puede usar la aplicación (pulsa para desactivar)'
-                                : 'Permite que el asistente use la aplicación por ti';
+    $switch.title = modoControl ? 'Cayetano puede usar la aplicación (pulsa para desactivar)'
+                                : 'Permite que Cayetano use la aplicación por ti';
     $web.classList.toggle('activo', modoWeb);
     $web.setAttribute('aria-pressed', modoWeb ? 'true' : 'false');
     $web.innerHTML = modoWeb ? ICONO_MUNDO_ACTIVO : ICONO_MUNDO;
@@ -297,7 +297,7 @@
     if (!conversacion.length) {
       const hola = document.createElement('div');
       hola.className = 'sbot-msg assistant';
-      hola.innerHTML = formatear(`Hola, ${usuario}. Soy el asistente comercial de Sugraf y veo lo mismo que tú en **${VISTAS[vistaActual()]}**. Pregúntame por clientes, visitas, compras o precios; puedes escribirme o hablarme con el micrófono.` +
+      hola.innerHTML = formatear(`Hola, ${usuario}. Soy Cayetano, el asistente comercial de Sugraf, y veo lo mismo que tú en **${VISTAS[vistaActual()]}**. Pregúntame por clientes, visitas, compras o precios; puedes escribirme o hablarme con el micrófono.` +
         (modoControl ? '\nEl **control** está activado: puedo usar la aplicación por ti.' : ''));
       $msgs.appendChild(hola);
       const sug = document.createElement('div');
@@ -528,7 +528,7 @@
     guardarPref(CLAVE_CONTROL, modoControl);
     if (!modoControl && trabajando) cancelado = true;
     pintarModos();
-    mostrarToast(modoControl ? 'Control activado: el asistente puede usar la aplicación.' : 'Control desactivado.', 2500);
+    mostrarToast(modoControl ? 'Control activado: Cayetano puede usar la aplicación.' : 'Control desactivado.', 2500);
     if (panel.classList.contains('abierto') || !conversacion.length) pintar();
   });
 

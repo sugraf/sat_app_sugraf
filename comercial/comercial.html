@@ -1094,7 +1094,7 @@ function htmlPreparar() {
       <div class="t-small" style="margin-top:4px; color:#bfdbfe;">${esc(x.motivo)}</div></div>`).join('') +
       '<div class="t-small" style="margin:4px 2px 0;">Sugerencias calculadas con las ventas a otros clientes. Toca una para ver su precio.</div>');
   if (P.avisos_maquinas.length) h += seccion('Sus máquinas', plegable(P.avisos_maquinas.map(a => `<div class="card"><span class="badge ${a.tipo === 'garantia' ? 'warn' : ''}">${a.tipo === 'garantia' ? 'Garantía' : 'Renovación'}</span> <span class="t-small" style="color:#fff">${esc(a.texto)}</span></div>`), 4));
-  h += `<button class="btn btn-ghost btn-block" style="margin-top:16px;" onclick="abrirAsistente('Prepárame la visita a este cliente: qué temas sacar y qué ofrecerle.')">Pedir al asistente un resumen de la visita</button>`;
+  h += `<button class="btn btn-ghost btn-block" style="margin-top:16px;" onclick="abrirAsistente('Prepárame la visita a este cliente: qué temas sacar y qué ofrecerle.')">Pedir a Cayetano un resumen de la visita</button>`;
   return h;
 }
 function buscarEnPrecios(ref) { precioCliente = clienteFicha(); pintarClientePrecios(); document.getElementById('pre-q').value = ref; irA('precios'); buscarPrecios(); }
