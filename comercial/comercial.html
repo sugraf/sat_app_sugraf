@@ -733,6 +733,7 @@ function pintarPedido() {
         : `<button class="btn btn-ghost btn-sm" type="button" style="margin-top:8px;" onclick="this.nextElementSibling.click()">&#128247; Hacer foto (etiqueta, referencia...)</button><input type="file" accept="image/*" capture="environment" style="display:none" onchange="fotoLineaPedido(${i}, this)">`}
       </div>`).join('');
   document.getElementById('ped-form').innerHTML = `
+    ${P.origen === 'ficha' ? `<div class="aviso info" style="margin-bottom:12px;">Pedido preparado desde las compras de la ficha. Las cantidades son las de la última vez que lo compró: revísalas y pulsa «Enviar pedido».</div>` : ''}
     <label style="margin-top:0;">Cliente${ast}</label>
     <div class="campo-cliente" onclick="elegirClientePedido()"><span id="ped-cliente" class="${P.cliente ? '' : 'vacio'}">${P.cliente ? esc(P.cliente.nombre) + (P.cliente.codigo ? ` <span class="t-small">· ${esc(P.cliente.codigo)}</span>` : '') : 'Elegir cliente'}</span><span class="t-small">Cambiar</span></div>
     <label>¿Qué se pide?${ast}</label>
@@ -742,7 +743,7 @@ function pintarPedido() {
     <div id="ped-lineas">${lineas || `<div class="t-small" style="margin:4px 2px 8px;">Busca ${esMaq ? 'la máquina' : 'el artículo'} por referencia o nombre y tócala para añadirla, o simplemente hazle una foto (no hace falta escribir nada).</div>`}</div>
     <div class="buscador">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" id="ped-buscar" autocomplete="off" placeholder="+ Añadir: referencia o nombre..." oninput="buscarArticuloPedido(this.value)">
+      <input type="search" id="ped-buscar" autocomplete="off" placeholder="+ Añadir: referencia o nombre..." oninput="buscarArticuloPedido(this.value)" onfocus="if (!this.value) buscarArticuloPedido('')">
     </div>
     <button class="btn btn-ghost btn-block" type="button" style="margin-top:8px;" onclick="this.nextElementSibling.click()">&#128247;&nbsp; Añadir ${esMaq ? 'máquina' : 'artículo'} con una foto</button><input type="file" accept="image/*" capture="environment" style="display:none" onchange="nuevaLineaFoto(this)">
     <div id="ped-res"></div>
@@ -759,7 +760,7 @@ function pintarPedido() {
 }
 function elegirClientePedido() {
   leerCamposPedido();
-  elegirCliente(c => { PED.cliente = c; pintarPedido(); });
+  elegirCliente(c => { PED.cliente = c; pintarPedido(); if (c && c.codigo) habitualesCliente(c.codigo); });
 }
 function tipoPedido(t) { leerCamposPedido(); PED.tipo = t; pintarPedido(); }
 function quitarLineaPedido(i) { leerCamposPedido(); PED.lineas.splice(i, 1); pintarPedido(); }
@@ -829,21 +830,66 @@ function elegirArticuloPedido(i) {
   clearTimeout(_tPed); _nPed++;
   anadirLineaPedido({referencia: a.referencia, descripcion: a.descripcion});
 }
-function buscarArticuloPedido(q) {
+// Buscador de artículos del pedido. Con cliente elegido, primero lo que ese cliente compra (por ejemplo, al escribir
+// «vinilo» salen los vinilos que compra siempre); debajo, «Otra referencia» para buscar en todos los artículos o
+// añadirlo con un nombre libre. Sin coincidencias en sus compras, se busca directamente en todos.
+const HABITUALES = {};
+async function habitualesCliente(cod) {
+  if (!cod) return [];
+  if (!HABITUALES[cod]) {
+    try { HABITUALES[cod] = (await api('/clientes/' + encodeURIComponent(cod) + '/habituales')).compras || []; }
+    catch (e) { return []; }
+  }
+  return HABITUALES[cod];
+}
+const vecesTxt = n => `${n} ${n === 1 ? 'vez' : 'veces'}`;
+function htmlHabitualesPedido(lista, titulo, q) {
+  window._habPedido = lista;
+  return `<div class="t-small" style="margin:10px 2px 4px; font-weight:700; color:#bfe0f7;">${esc(titulo)}</div>` +
+    lista.map((h, i) => `<div class="card" style="padding:9px 12px; margin:6px 0; cursor:pointer; border-color:rgba(96,165,250,.45);" onclick="elegirHabitualPedido(${i})">
+      <div class="t-strong" style="font-size:0.88rem;">${esc(h.descripcion || h.referencia)}</div>
+      <div class="t-small">${h.referencia ? 'Ref. ' + esc(h.referencia) + ' · ' : ''}comprado ${vecesTxt(h.veces)} · última ${fechaCorta(h.ultima_fecha)}${h.ultima_cantidad ? ' (' + Number(h.ultima_cantidad).toLocaleString('es-ES') + ' uds.)' : ''}</div></div>`).join('') +
+    (q ? `<div class="card" style="padding:9px 12px; margin:6px 0; cursor:pointer; border-style:dashed;" onclick="buscarArticuloPedido(document.getElementById('ped-buscar').value, true)">
+      <div class="t-strong" style="font-size:0.88rem;">&#128269; Otra referencia: buscar «${esc(q.trim())}» en todos los artículos</div><div class="t-small">O añadirlo con un nombre libre</div></div>` : '');
+}
+function elegirHabitualPedido(i) {
+  const h = (window._habPedido || [])[i]; if (!h) return;
+  clearTimeout(_tPed); _nPed++;
+  anadirLineaPedido({referencia: h.referencia, descripcion: h.descripcion});
+}
+function buscarArticuloPedido(q, enTodos = false) {
   clearTimeout(_tPed);
-  const res = document.getElementById('ped-res');
+  const res = document.getElementById('ped-res'), cod = PED.cliente && PED.cliente.codigo;
+  const n0 = ++_nPed;
+  const palabras = norm(q).split(/\s+/).filter(Boolean);
+  if (!enTodos && cod) {
+    habitualesCliente(cod).then(hab => {
+      if (n0 !== _nPed) return;
+      if (!palabras.length) {   // campo vacío: lo que más compra
+        const top = hab.filter(h => h.veces >= 2).sort((a, b) => b.veces - a.veces).slice(0, 8);
+        res.innerHTML = top.length ? htmlHabitualesPedido(top, `Lo que más compra ${PED.cliente.nombre}`, '') : '';
+        return;
+      }
+      const coinciden = hab.filter(h => palabras.every(w => norm(h.referencia + ' ' + h.descripcion + ' ' + h.familia).includes(w)))
+        .sort((a, b) => b.veces - a.veces || (b.ultima_fecha || '').localeCompare(a.ultima_fecha || '')).slice(0, 10);
+      if (coinciden.length) res.innerHTML = htmlHabitualesPedido(coinciden, `Lo que compra ${PED.cliente.nombre}`, q);
+      else buscarArticuloPedido(q, true);
+    });
+    return;
+  }
   if (q.trim().length < 2) { res.innerHTML = q.trim() ? htmlTextoLibrePedido(q) : ''; return; }
   res.innerHTML = htmlTextoLibrePedido(q);
   _tPed = setTimeout(async () => {
     const n = ++_nPed;
     res.innerHTML = htmlTextoLibrePedido(q) + '<div class="t-small" style="padding:8px 2px;">Buscando artículos...</div>';
     let d;
-    try { d = await api(`/articulos?limite=15&q=${encodeURIComponent(q)}${PED.cliente && PED.cliente.codigo ? '&cliente=' + encodeURIComponent(PED.cliente.codigo) : ''}`); }
+    try { d = await api(`/articulos?limite=15&q=${encodeURIComponent(q)}${cod ? '&cliente=' + encodeURIComponent(cod) : ''}`); }
     catch (e) { if (n === _nPed) res.innerHTML = htmlTextoLibrePedido(q) + `<div class="t-small" style="padding:8px 2px;">${esc(e.message)}</div>`; return; }
     if (n !== _nPed) return;
     window._artsPedido = d.articulos || [];
+    const compra = new Set(((cod && HABITUALES[cod]) || []).map(h => h.referencia));
     res.innerHTML = htmlTextoLibrePedido(q) + (window._artsPedido.length ? window._artsPedido.map((a, i) => `<div class="card" style="padding:9px 12px; margin:6px 0; cursor:pointer;" onclick="elegirArticuloPedido(${i})">
-        <div class="t-strong" style="font-size:0.88rem;">${esc(a.descripcion)}</div><div class="t-small">Ref. ${esc(a.referencia)}${a.familia ? ' · ' + esc(a.familia) : ''}</div>${htmlStock(a, true)}</div>`).join('')
+        <div class="t-strong" style="font-size:0.88rem;">${esc(a.descripcion)}</div><div class="t-small">Ref. ${esc(a.referencia)}${a.familia ? ' · ' + esc(a.familia) : ''}${compra.has(a.referencia) ? ' · <b style="color:#bfe0f7">ya lo compra</b>' : ''}</div>${htmlStock(a, true)}</div>`).join('')
       : '<div class="t-small" style="padding:8px 2px;">No se ha encontrado en Pirineos: añádelo con el nombre tal cual.</div>');
   }, 300);
 }
@@ -912,7 +958,7 @@ function repetirPedido(id) {
 let FICHA = null;
 async function cargarFicha(codigo) {
   const cont = document.getElementById('ficha');
-  FICHA = null;
+  FICHA = null; SEL_COMPRAS.clear();
   cont.innerHTML = '<div class="empty">Cargando ficha (la primera vez puede tardar unos segundos)...</div>';
   try { FICHA = await api('/clientes/' + encodeURIComponent(codigo)); }
   catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
@@ -1166,7 +1212,10 @@ function tabFicha(tab, boton) {
     el.innerHTML = `<div class="aviso info">Histórico de ventas de ${esc(p.leidos.map(n => n.replace('MovimientosVenta','').replace('.xlsx','')).join(', ') || '—')}.
       ${p.faltan.length ? 'Faltan: ' + esc(p.faltan.join(', ')) + '. ' : ''}El precio facturado es <b>histórico</b>; el punto de color es el precio que se puede ofrecer hoy.</div>
       <div class="buscador"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" placeholder="Buscar producto comprado..." oninput="pintarCompras(this.value)"></div><div id="compras-lista" style="margin-top:10px;"></div>`;
+      <input type="search" id="compras-q" placeholder="Buscar producto comprado..." oninput="pintarCompras(this.value)"></div>
+      <div class="t-small" style="margin:8px 2px 0;">Pulsa «Volver a pedir» en los productos que quiera repetir y luego «Tramitar pedido».</div>
+      <div id="compras-lista" style="margin-top:10px;"></div>
+      <div id="compras-pie" style="display:none; position:sticky; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:20; padding:10px 0; background:linear-gradient(transparent, var(--navy) 35%);"></div>`;
     pintarCompras('');
   } else if (tab === 'incidencias') {
     el.innerHTML = htmlIncidencias();
@@ -1179,16 +1228,57 @@ function tabFicha(tab, boton) {
       : '<div class="empty">Este cliente no tiene precios especiales en Pirineos.</div>';
   }
 }
+// Compras de la ficha: tocar la tarjeta enseña la evolución del precio; «Volver a pedir» la marca para el pedido.
+// Con una o varias marcadas sale abajo «Tramitar pedido», que prepara el pedido para revisarlo y enviarlo.
+const SEL_COMPRAS = new Map();
+const claveCompra = p => p.referencia || p.descripcion;
 function pintarCompras(q) {
   const palabras = norm(q).split(/\s+/).filter(Boolean);
   const lista = FICHA.compras.filter(p => palabras.every(w => norm(p.referencia + ' ' + p.descripcion + ' ' + p.familia).includes(w)));
-  document.getElementById('compras-lista').innerHTML = lista.length ? lista.slice(0, 80).map((p, i) => `
-    <div class="card click" onclick="this.querySelector('.evolucion').classList.toggle('show')">
+  window._comprasVista = lista;
+  document.getElementById('compras-lista').innerHTML = lista.length ? lista.slice(0, 80).map((p, i) => {
+    const sel = SEL_COMPRAS.has(claveCompra(p));
+    return `
+    <div class="card click" style="${sel ? 'border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset;' : ''}" onclick="this.querySelector('.evolucion').classList.toggle('show')">
       <div class="row between" style="align-items:flex-start;"><div class="t-strong">${esc(p.descripcion)}</div>${chipPrecio(p.precio_actual, 'peq')}</div>
       <div class="t-small">Ref. ${esc(p.referencia)} · ${esc(p.familia)}</div>
       <div class="t-small">Última compra <b>${fechaCorta(p.ultima_fecha)}</b> · facturado ${eur(p.ultimo_precio)}${p.ultimo_dto ? ' (dto ' + p.ultimo_dto + ' %)' : ''} · ${p.veces} ${p.veces === 1 ? 'vez' : 'veces'} · ${Number(p.cantidad_total.toFixed(2)).toLocaleString('es-ES')} uds.</div>
       <div class="evolucion">${p.precios.map(x => `<div class="hist">${fechaCorta(x.fecha)} · ${eur(x.precio)}${x.dto ? ' · dto ' + x.dto + ' %' : ''}</div>`).join('')}</div>
-    </div>`).join('') : '<div class="empty">Sin compras en el periodo disponible.</div>';
+      <button class="btn ${sel ? 'btn-primary' : 'btn-ghost'} btn-sm" style="margin-top:8px;" onclick="event.stopPropagation(); marcarCompra(${i})">${sel ? '&#10003; Seleccionado para pedir' : '&#8635; Volver a pedir'}</button>
+    </div>`; }).join('') : '<div class="empty">Sin compras en el periodo disponible.</div>';
+  pintarBarraCompras();
+}
+function marcarCompra(i) {
+  const p = (window._comprasVista || [])[i]; if (!p) return;
+  const k = claveCompra(p);
+  if (SEL_COMPRAS.has(k)) SEL_COMPRAS.delete(k); else SEL_COMPRAS.set(k, p);
+  pintarCompras(document.getElementById('compras-q')?.value || '');
+}
+function pintarBarraCompras() {
+  const el = document.getElementById('compras-pie'); if (!el) return;
+  const n = SEL_COMPRAS.size;
+  el.style.display = n ? '' : 'none';
+  el.innerHTML = n ? `<div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+      <button class="btn btn-ghost" onclick="SEL_COMPRAS.clear(); pintarCompras(document.getElementById('compras-q')?.value || '')">Quitar (${n})</button>
+      <button class="btn btn-primary" onclick="tramitarPedidoFicha()">Tramitar pedido (${n})</button></div>` : '';
+}
+async function tramitarPedidoFicha() {
+  const sel = [...SEL_COMPRAS.values()]; if (!sel.length) return;
+  const c = FICHA.cliente, cliente = {codigo: c.codigo, nombre: c.nombre, poblacion: c.poblacion || ''};
+  if (PED && PED.lineas.length && PED.cliente && PED.cliente.codigo !== c.codigo &&
+      !(await appConfirm(`Tienes un pedido a medias de ${PED.cliente.nombre} (${PED.lineas.length} líneas). ¿Sustituirlo por este?`, {okText: 'Sustituir'}))) return;
+  const mismo = PED && PED.cliente && PED.cliente.codigo === c.codigo && PED.lineas.length;
+  if (!mismo) PED = pedidoVacio(cliente);
+  const maquina = sel.every(p => /MAQUIN/i.test(p.familia || ''));
+  if (!PED.tipo) PED.tipo = maquina ? 'Maquinaria' : 'Consumibles';
+  sel.forEach(p => {
+    const ya = PED.lineas.find(l => (l.referencia || l.descripcion) === claveCompra(p));
+    if (!ya) PED.lineas.push({referencia: p.referencia, descripcion: p.descripcion, cantidad: p.ultima_cantidad > 0 ? p.ultima_cantidad : 1, nota: '', foto: ''});
+  });
+  PED.origen = 'ficha';
+  SEL_COMPRAS.clear();
+  PED_PESTANA = 'nuevo';
+  irA('pedidos');
 }
 
 // ===================================================================== precios
@@ -1672,7 +1762,8 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
       (rec && d.PROXIMA_ACCION !== (FORM.registro.PROXIMA_ACCION || '') ? `\n\n${rec.tipo} apuntada en tu agenda para el ${fechaLarga(rec.fecha)}.` : '') +
       (!ofertaNueva ? '' : avisoOf && !avisoOf.ok
         ? `\n\n⚠ La visita se ha guardado, pero NO se ha podido avisar a la oficina del presupuesto (${avisoOf.error || 'error'}). Díselo a la oficina.`
-        : `\n\nPresupuesto avisado a la oficina en «${(avisoOf && avisoOf.nombre) || (d.LINEA_OFERTA === 'Maquinaria' ? 'Ofertas de maquinaria' : 'Ofertas de consumibles')}» para que la prepare.`);
+        : `\n\nPresupuesto avisado a la oficina en «${(avisoOf && avisoOf.nombre) || (d.LINEA_OFERTA === 'Maquinaria' ? 'Ofertas de maquinaria' : 'Ofertas de consumibles')}» para que la prepare` +
+          (avisoOf && avisoOf.correo === false ? `.\n\n⚠ No se ha podido enviar el correo a lucia@sugraf.es (${avisoOf.correo_error || 'error'}).` : ' y por correo a lucia@sugraf.es.'));
     cerrarFormulario();
     await aviso(mensaje, 'success');
     mostrarVista();

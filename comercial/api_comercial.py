@@ -237,9 +237,20 @@ def _avisar_oferta(s, d, registro, previo=None):
                               'descripcion': d.get('NECESIDADES', ''), 'linea': linea, 'comercial': s.nombre,
                               'tipo_actividad': d.get('TIPO', ''), 'fecha': d.get('FECHA', ''), 'registro': id_registro},
                              actividad.ahora(), sustituir=bool(previo.get('OFERTA') == OFERTA_SI))
-        return {'modulo': modulo, 'nombre': MODULOS_OFERTA.get(modulo, modulo), 'ok': True, 'error': ''}
+        correo_ok, correo_error = _correo_presupuesto(s, d, productos, cambio=previo.get('OFERTA') == OFERTA_SI)
+        return {'modulo': modulo, 'nombre': MODULOS_OFERTA.get(modulo, modulo), 'ok': True, 'error': '',
+                'correo': correo_ok, 'correo_error': correo_error}
     except Exception as e:
         return {'modulo': modulo, 'nombre': MODULOS_OFERTA.get(modulo, modulo), 'ok': False, 'error': str(e)}
+
+
+def _correo_presupuesto(s, d, productos, cambio=False):
+    """Correo a lucia@sugraf.es con el presupuesto solicitado (si falla, la visita queda guardada igual)."""
+    try:
+        from comercial import correo
+        return correo.presupuesto_solicitado(s.nombre, d, productos, cambio)
+    except Exception as e:
+        return False, str(e)
 
 
 def _estado(d, cerrar, anterior=''):
@@ -670,6 +681,39 @@ def listar_clientes(s: Sesion = Depends(sesion_actual)):
         _error(e)
 
 
+def _historico_compras(lineas):
+    """Compras de un cliente agrupadas por referencia (de más reciente a más antigua): veces, última compra,
+    última cantidad, último precio facturado y su evolución. Sin las líneas del SAT."""
+    por_ref = {}
+    for l in lineas:  # ya vienen de más reciente a más antigua
+        if l['tipo'] == 'SAT':
+            continue
+        p = por_ref.setdefault(l['referencia'] or l['descripcion'], {
+            'referencia': l['referencia'], 'descripcion': l['descripcion'], 'familia': l['familia'],
+            'ultima_fecha': l['fecha'], 'ultimo_precio': l['precio'], 'ultimo_dto': l['dto'], 'ultima_cantidad': l['cantidad'],
+            'veces': 0, 'cantidad_total': 0.0, 'importe_total': 0.0, 'precios': []})
+        p['veces'] += 1
+        p['cantidad_total'] += l['cantidad']
+        p['importe_total'] += l['importe']
+        if len(p['precios']) < 12 and l['precio']:
+            p['precios'].append({'fecha': l['fecha'], 'precio': l['precio'], 'dto': l['dto']})
+    return sorted(por_ref.values(), key=lambda p: p['ultima_fecha'], reverse=True)
+
+
+@router.get('/clientes/{codigo}/habituales')
+def compras_habituales(codigo: str, s: Sesion = Depends(sesion_actual)):
+    """Lo que compra el cliente (todos sus códigos), para proponerlo primero al hacer un pedido: por referencia,
+    con cuántas veces lo ha comprado, la última fecha y la última cantidad."""
+    try:
+        if not pirineos.clientes().get(codigo):
+            return {'compras': []}
+        lineas, _, _ = pirineos.ventas_cliente(codigo)
+        return {'compras': [{k: p[k] for k in ('referencia', 'descripcion', 'familia', 'ultima_fecha', 'ultima_cantidad', 'veces')}
+                            for p in _historico_compras(lineas) if p['referencia'] or p['descripcion']]}
+    except Exception as e:
+        _error(e)
+
+
 @router.get('/clientes/{codigo}')
 def ficha_cliente(codigo: str, s: Sesion = Depends(sesion_actual)):
     try:
@@ -679,21 +723,7 @@ def ficha_cliente(codigo: str, s: Sesion = Depends(sesion_actual)):
         datos = {k: v for k, v in c.items() if k not in ('comercial_norm', 'tarifa')}
 
         lineas, leidos, faltan = pirineos.ventas_cliente(codigo)
-        # Histórico agrupado por referencia: última compra y último precio facturado.
-        por_ref = {}
-        for l in lineas:  # ya vienen de más reciente a más antigua
-            if l['tipo'] == 'SAT':
-                continue
-            p = por_ref.setdefault(l['referencia'] or l['descripcion'], {
-                'referencia': l['referencia'], 'descripcion': l['descripcion'], 'familia': l['familia'],
-                'ultima_fecha': l['fecha'], 'ultimo_precio': l['precio'], 'ultimo_dto': l['dto'],
-                'veces': 0, 'cantidad_total': 0.0, 'importe_total': 0.0, 'precios': []})
-            p['veces'] += 1
-            p['cantidad_total'] += l['cantidad']
-            p['importe_total'] += l['importe']
-            if len(p['precios']) < 12 and l['precio']:
-                p['precios'].append({'fecha': l['fecha'], 'precio': l['precio'], 'dto': l['dto']})
-        compras = sorted(por_ref.values(), key=lambda p: p['ultima_fecha'], reverse=True)
+        compras = _historico_compras(lineas)
         arts = pirineos.articulos()
         for p in compras:
             a = arts.get(p['referencia'])

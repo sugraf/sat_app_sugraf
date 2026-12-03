@@ -16,6 +16,8 @@ REMITENTE = 'sugraf.digitalhub@gmail.com'
 DESTINOS_PRECIOS = ['lucia@sugraf.es', 'carolina@sugraf.es']
 # Quién recibe los pedidos que mandan los comerciales desde la pestaña «Pedidos».
 DESTINOS_PEDIDOS = ['carolina@sugraf.es']
+# Presupuestos solicitados en visitas o llamadas («¿Presupuesto solicitado?» = Sí).
+DESTINOS_PRESUPUESTOS = ['lucia@sugraf.es']
 
 
 def _eur(n):
@@ -120,6 +122,30 @@ def _detalle_pedido(p):
     if p.get('contacto'):
         lineas += ['', f"Persona de contacto: {p['contacto']}"]
     return lineas
+
+
+def presupuesto_solicitado(comercial, d, productos, cambio=False):
+    """Correo cuando en una visita o llamada se marca «¿Presupuesto solicitado?» = Sí (o cambia lo que se pide).
+    d: el registro de la visita (CLIENTE, COD_CLIENTE, FECHA, TIPO, LINEA_OFERTA, NECESIDADES...)."""
+    linea = d.get('LINEA_OFERTA') or 'Sin indicar'
+    tipo = 'visita' if d.get('TIPO') == 'VISITA' else 'llamada'
+    fecha = f"{d['FECHA'][8:10]}/{d['FECHA'][5:7]}/{d['FECHA'][:4]}" if d.get('FECHA') else ''
+    asunto = f"{'Cambio en presupuesto' if cambio else 'Presupuesto solicitado'} · {d.get('CLIENTE', '')} · {linea} ({comercial})"
+    lineas = [
+        'Hola:',
+        '',
+        f"{comercial} ha registrado {'un cambio en ' if cambio else ''}una solicitud de presupuesto en la {tipo} del {fecha}.",
+        '',
+        f"Cliente:       {d.get('CLIENTE', '')}" + (f" (código {d['COD_CLIENTE']})" if d.get('COD_CLIENTE') else ''),
+        f"Línea:         {linea}",
+        '',
+        'Productos:',
+    ]
+    lineas += [f'- {p}' for p in productos] or ['- (sin indicar)']
+    if d.get('NECESIDADES'):
+        lineas += ['', f"Descripción:   {d['NECESIDADES']}"]
+    lineas += ['', 'También está en la campana del módulo de ofertas de la oficina y en la app comercial (Ofertas > Pendientes de elaborar).']
+    return enviar(DESTINOS_PRESUPUESTOS, asunto, '\n'.join(lineas))
 
 
 def recordatorio_pedido(p):
