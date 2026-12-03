@@ -132,10 +132,22 @@
     .navfecha{ display:grid; grid-template-columns:44px 1fr 44px; gap:8px; align-items:center; }
 
     /* barra inferior */
-    .nav{ position:fixed; left:0; right:0; bottom:0; z-index:150; background:rgba(8,17,33,0.96); border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(6, 1fr);
+    .nav{ position:fixed; left:0; right:0; bottom:0; z-index:150; background:rgba(8,17,33,0.96); border-top:1px solid var(--line); display:grid; grid-template-columns:repeat(7, 1fr);
       padding:6px 4px calc(6px + env(safe-area-inset-bottom)); box-shadow:0 -4px 20px rgba(0,0,0,.25); }
     .nav button{ background:none; border:none; font-family:inherit; display:flex; flex-direction:column; align-items:center; gap:3px; color:#6d84a8; font-size:0.64rem; font-weight:700; padding:6px 0; cursor:pointer; }
     .nav button svg{ width:23px; height:23px; stroke:currentColor; }
+    .nav button{ min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    @media (max-width:400px){ .nav button{ font-size:0.56rem; letter-spacing:-0.02em; } .nav button svg{ width:21px; height:21px; } }
+    @media (max-width:370px){ .nav button{ font-size:0.5rem; } }
+    /* documentos */
+    .doc-sec{ margin-bottom:10px; } .doc-sec > summary{ list-style:none; cursor:pointer; user-select:none; display:flex; align-items:center; gap:8px; font-weight:800; color:#fff; padding:10px 2px; }
+    .doc-sec > summary::-webkit-details-marker{ display:none; } .doc-sec > summary .flecha{ transition:transform .15s; color:var(--muted); }
+    .doc-sec[open] > summary .flecha{ transform:rotate(90deg); }
+    .doc-sec .doc-sec{ margin:0 0 6px 10px; } .doc-sec .doc-sec > summary{ font-size:0.9rem; color:#d7e2ef; padding:8px 2px; }
+    .doc-fila{ display:flex; align-items:center; gap:12px; }
+    .doc-ico{ flex:0 0 auto; width:38px; height:46px; border-radius:8px; background:rgba(239,68,68,.14); color:#fca5a5; display:flex; align-items:flex-end; justify-content:center; font-size:0.62rem; font-weight:800; padding-bottom:6px; letter-spacing:.04em; }
+    .doc-acc{ display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+    .doc-visor{ flex:1; border:0; width:100%; background:#fff; }
     .nav button.on{ color:var(--accent); }
     .nav .mas{ position:relative; top:-18px; }
     .nav .mas span.circ{ width:54px; height:54px; border-radius:50%; background:var(--green); display:flex; align-items:center; justify-content:center; box-shadow:0 8px 20px rgba(47,111,176,.5); color:#fff; }
@@ -355,6 +367,19 @@
   </div>
   <div class="ruta-pie" id="ruta-pie" style="display:none"><button class="btn btn-primary btn-block" onclick="ordenarRuta()" id="ruta-btn">Ordenar ruta</button></div>
 
+  <!-- ============ DOCUMENTOS: tarifas, ofertas especiales y catálogos (carpeta de Drive) ============ -->
+  <div class="container view" id="view-documentos">
+    <div class="row between" style="margin:8px 0 12px;">
+      <h2>Documentos</h2>
+      <button class="btn btn-ghost btn-sm" onclick="cargarDocumentos(true)" title="Volver a leer la carpeta de Drive">&#8635; Actualizar</button>
+    </div>
+    <div class="buscador">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="doc-q" placeholder="Buscar tarifa, catálogo, oferta..." oninput="pintarDocumentos()">
+    </div>
+    <div id="doc-lista" style="margin-top:12px;"><div class="empty">Cargando...</div></div>
+  </div>
+
   <!-- ============ BARRA INFERIOR ============ -->
   <nav class="nav">
     <button data-v="hoy" onclick="irA('hoy')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>Hoy</button>
@@ -362,8 +387,16 @@
     <button data-v="precios" onclick="irA('precios')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M3.5 12.5 12 4h7.5v7.5L11 20z"/><circle cx="15.5" cy="8" r="1.4"/></svg>Precios</button>
     <button data-v="pedidos" onclick="irA('pedidos')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg>Pedidos</button>
     <button data-v="seguimiento" onclick="irA('seguimiento')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M7 3.5h7.5L19 8v12.5H7z"/><path d="M14.5 3.5V8H19"/><path d="M10 12.5h6M10 16h4"/><path d="M4 7v13.5"/></svg>Ofertas</button>
+    <button data-v="documentos" onclick="irA('documentos')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M3.5 7V5.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5V18.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 9.5h17"/></svg>Documentos</button>
     <button data-v="agenda" onclick="irA('agenda')"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/></svg>Agenda</button>
   </nav>
+
+  <!-- ============ HOJA: VER / ENVIAR DOCUMENTO ============ -->
+  <div class="sheet" id="sh-doc">
+    <div class="sheet-cab"><b id="doc-titulo" style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Documento</b><button class="x" onclick="cerrarDocumento()">&times;</button></div>
+    <div id="doc-cuerpo" style="flex:1; display:flex; flex-direction:column; min-height:0; overflow:auto;"></div>
+    <div class="sheet-pie" id="doc-pie"></div>
+  </div>
 
   <!-- ============ HOJA: ELEGIR CLIENTE ============ -->
   <div class="sheet" id="sh-cliente">
@@ -475,7 +508,7 @@ function colorClase(clase){ return (YO && YO.colores[clase]) ? YO.colores[clase]
 function chipPrecio(p, tam='') { if(!p) return ''; return `<span class="precio ${tam}"><i style="background:${colorClase(p.clase)}"></i>${eur(p.precio)}</span>`; }
 
 // ===================================================================== navegación
-const VISTAS = ['hoy','clientes','ficha','precios','pedidos','agenda','ruta','seguimiento'];
+const VISTAS = ['hoy','clientes','ficha','precios','pedidos','agenda','ruta','seguimiento','documentos'];
 function irA(v) { location.hash = v; }
 function mostrarVista() {
   if (!TOKEN) return;
@@ -493,6 +526,7 @@ function mostrarVista() {
   if (v === 'ruta') cargarRuta();
   if (v === 'seguimiento') cargarSeguimiento();
   if (v === 'pedidos') abrirPedidos();
+  if (v === 'documentos') cargarDocumentos();
   actualizarPieRuta();
 }
 window.addEventListener('hashchange', mostrarVista);
@@ -1934,13 +1968,13 @@ const FORM_ABIERTO = 'Hay una visita o llamada abierta en pantalla. Guárdala (g
 
 function definirAccionesRobot() {
   const O = YO.opciones, obj = (props, req = []) => ({type: 'object', properties: props, required: req, additionalProperties: false});
-  const VISTAS_NAV = ['hoy', 'clientes', 'precios', 'agenda', 'ruta', 'seguimiento'];
+  const VISTAS_NAV = ['hoy', 'clientes', 'precios', 'agenda', 'ruta', 'seguimiento', 'documentos'];
   const PESTANAS = TAB_FICHA;
   window.sugrafBotAcciones = {
     ir_a: {
-      descripcion: 'Cambia de pantalla: hoy (programadas, visitas sin terminar, actividad y seguimientos), clientes (control de visitas), precios, agenda (semana para planificar), ruta o seguimiento (precios dados y ofertas abiertas).',
+      descripcion: 'Cambia de pantalla: hoy (programadas, visitas sin terminar, actividad y seguimientos), clientes (control de visitas), precios, agenda (semana para planificar), ruta, seguimiento (precios dados y ofertas abiertas) o documentos (tarifas, ofertas especiales y catálogos en PDF para ver, descargar y enviar).',
       parametros: obj({vista: {type: 'string', enum: VISTAS_NAV}}, ['vista']),
-      etiqueta: a => `Abriendo ${{hoy: 'Hoy', clientes: 'Clientes', precios: 'Precios', agenda: 'Agenda', ruta: 'Ruta', seguimiento: 'Seguimiento'}[a.vista] || a.vista}`,
+      etiqueta: a => `Abriendo ${{hoy: 'Hoy', clientes: 'Clientes', precios: 'Precios', agenda: 'Agenda', ruta: 'Ruta', seguimiento: 'Seguimiento', documentos: 'Documentos'}[a.vista] || a.vista}`,
       ejecutar: async a => {
         if (!VISTAS_NAV.includes(a.vista)) return {ok: false, error: 'Pantalla desconocida.'};
         if (estadoFormularioRobot()) return {ok: false, error: FORM_ABIERTO};
@@ -2655,6 +2689,169 @@ function pintarDiaMes() {
   el.innerHTML = `<div class="dia-plan ${diaMes === hoyISO() ? 'hoy' : ''}"><span class="t-strong">${esc(fechaLarga(diaMes))}</span>
       ${diaMes >= hoyISO() ? `<button class="btn btn-ghost btn-sm" onclick="programarVisita(null, '${diaMes}')">+ Programar</button>` : ''}</div>` +
     (lista.map(itemActividad).join('') || '<div class="t-small" style="padding:0 2px 6px;">Nada anotado este día.</div>');
+}
+
+// ===================================================================== DOCUMENTOS
+// Tarifas, ofertas especiales y catálogos: carpeta de Drive SAT-App/Comerciales/Documentos (cada carpeta, una sección).
+// Ver: visor de Drive (funciona en cualquier móvil). Descargar y enviar: el fichero en sí si es pequeño (se puede mandar
+// como adjunto por WhatsApp o correo desde el móvil); si pesa más de 4 MB, el enlace de Drive.
+let DOCS = null, DOCS_MAX = 4 * 1024 * 1024;
+const _docsIdx = {}, _docsBlobs = {};
+async function cargarDocumentos(recargar = false) {
+  const cont = document.getElementById('doc-lista');
+  if (DOCS && !recargar) { pintarDocumentos(); return; }
+  cont.innerHTML = '<div class="empty">Cargando documentos...</div>';
+  try {
+    const d = await api('/documentos' + (recargar ? '?recargar=true' : ''));
+    DOCS = d.arbol; DOCS_MAX = d.max_directo || DOCS_MAX;
+  } catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+  pintarDocumentos();
+}
+const pesoDoc = b => !b ? '' : b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + ' KB' : (b / 1024 / 1024).toLocaleString('es-ES', {maximumFractionDigits: 1}) + ' MB';
+function contarDocs(c) { return c.documentos.length + c.carpetas.reduce((n, x) => n + contarDocs(x), 0); }
+function htmlDoc(d, conRuta = false) {
+  _docsIdx[d.id] = d;
+  const etiq = (d.tipo || 'pdf').toUpperCase().slice(0, 4);
+  const vig = d.hasta ? (d.caducado ? `<span class="badge bad">Caducada ${fechaCorta(d.hasta)}</span>` : `<span class="badge ok">Válida hasta ${fechaCorta(d.hasta)}</span>`) : '';
+  return `<div class="card" style="padding:12px 14px;${d.caducado ? ' opacity:.6;' : ''}">
+    <div class="doc-fila" onclick="verDocumento('${esc(d.id)}')" style="cursor:pointer;">
+      <div class="doc-ico">${esc(etiq)}</div>
+      <div style="flex:1; min-width:0;"><div class="t-strong" style="font-size:0.9rem;">${esc(d.nombre)}</div>
+        <div class="t-small">${conRuta && d.ruta.length ? esc(d.ruta.join(' › ')) + ' · ' : ''}${pesoDoc(d.tamano)}${d.modificado ? ' · ' + fechaCorta(d.modificado) : ''}</div>
+        ${vig ? `<div style="margin-top:4px;">${vig}</div>` : ''}</div>
+    </div>
+    <div class="doc-acc">
+      <button class="btn btn-ghost btn-sm" onclick="verDocumento('${esc(d.id)}')">&#128065; Ver</button>
+      <button class="btn btn-ghost btn-sm" onclick="descargarDocumento('${esc(d.id)}')">&#11015; Descargar</button>
+      <button class="btn btn-primary btn-sm" onclick="enviarDocumento('${esc(d.id)}')">&#10148; Enviar</button>
+    </div></div>`;
+}
+function htmlCarpetaDocs(c, nivel) {
+  const n = contarDocs(c);
+  return `<details class="doc-sec" ${nivel === 0 ? 'open' : ''}><summary><span class="flecha">&#9656;</span><span style="flex:1;">${esc(c.nombre)}</span><span class="cuenta">${n}</span></summary>
+    ${c.documentos.map(d => htmlDoc(d)).join('')}${c.carpetas.map(x => htmlCarpetaDocs(x, nivel + 1)).join('')}</details>`;
+}
+function pintarDocumentos() {
+  const cont = document.getElementById('doc-lista');
+  if (!DOCS) return;
+  const palabras = norm(document.getElementById('doc-q').value).split(/\s+/).filter(Boolean);
+  if (palabras.length) {
+    const todos = [];
+    (function recorrer(c) { c.documentos.forEach(d => todos.push(d)); c.carpetas.forEach(recorrer); })(DOCS);
+    const l = todos.filter(d => palabras.every(w => norm(d.nombre + ' ' + d.ruta.join(' ') + ' ' + d.fichero).includes(w)));
+    cont.innerHTML = l.length ? l.map(d => htmlDoc(d, true)).join('') : '<div class="empty">Ningún documento coincide con la búsqueda.</div>';
+    return;
+  }
+  cont.innerHTML = (DOCS.documentos.map(d => htmlDoc(d)).join('') + DOCS.carpetas.map(c => htmlCarpetaDocs(c, 0)).join(''))
+    || '<div class="empty">Todavía no hay documentos. Se suben en Drive, en la carpeta SAT-App › Comerciales › Documentos.</div>';
+}
+// El fichero en sí (con la sesión), para descargarlo o enviarlo como adjunto. null si es grande (se usa el enlace).
+async function blobDocumento(d) {
+  if (_docsBlobs[d.id]) return _docsBlobs[d.id];
+  if (d.tamano > DOCS_MAX) return null;
+  const r = await fetch('/api/comercial/documentos/' + encodeURIComponent(d.id) + '/archivo', {headers: {'Authorization': 'Bearer ' + TOKEN}});
+  if (r.status === 413) return null;
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'No se ha podido descargar el documento.'); }
+  const blob = await r.blob();
+  _docsBlobs[d.id] = blob;
+  return blob;
+}
+async function enlacesDocumento(d) {
+  if (!d._enlaces) d._enlaces = await api('/documentos/' + encodeURIComponent(d.id) + '/enlace', {method: 'POST'});
+  return d._enlaces;
+}
+let _docUrlObjeto = null;
+function cerrarDocumento() {
+  cerrarHoja('sh-doc');
+  document.getElementById('doc-cuerpo').innerHTML = '';
+  if (_docUrlObjeto) { URL.revokeObjectURL(_docUrlObjeto); _docUrlObjeto = null; }
+}
+function abrirHojaDoc(d, cuerpo, pie) {
+  document.getElementById('doc-titulo').textContent = d.nombre;
+  document.getElementById('doc-cuerpo').innerHTML = cuerpo;
+  document.getElementById('doc-pie').innerHTML = pie;
+  abrirHoja('sh-doc');
+}
+async function verDocumento(id) {
+  const d = _docsIdx[id]; if (!d) return;
+  const pie = `<button class="btn btn-ghost" onclick="descargarDocumento('${esc(id)}')">&#11015; Descargar</button><button class="btn btn-primary" onclick="enviarDocumento('${esc(id)}')">&#10148; Enviar</button>`;
+  abrirHojaDoc(d, '<div class="empty">Abriendo...</div>', pie);
+  let en = null;
+  try { en = await enlacesDocumento(d); } catch (e) { en = null; }
+  if (en && en.publico) {
+    document.getElementById('doc-cuerpo').innerHTML = `<iframe class="doc-visor" src="${esc(en.ver)}" allow="autoplay" title="${esc(d.nombre)}"></iframe>
+      <div class="t-small" style="padding:8px 14px;">¿No se ve bien? <a href="${esc(en.abrir)}" target="_blank" rel="noopener">Abrir en Drive</a></div>`;
+    return;
+  }
+  // Sin enlace público: el PDF desde la app (si es pequeño).
+  try {
+    const blob = await blobDocumento(d);
+    if (!blob) throw new Error('El documento es grande y no se ha podido abrir el visor de Drive' + (en && en.error ? ` (${en.error})` : '') + '.');
+    if (_docUrlObjeto) URL.revokeObjectURL(_docUrlObjeto);
+    _docUrlObjeto = URL.createObjectURL(blob);
+    document.getElementById('doc-cuerpo').innerHTML = `<iframe class="doc-visor" src="${_docUrlObjeto}" title="${esc(d.nombre)}"></iframe>
+      <div class="t-small" style="padding:8px 14px;"><a href="${_docUrlObjeto}" target="_blank" rel="noopener">Abrir en otra pestaña</a></div>`;
+  } catch (e) { document.getElementById('doc-cuerpo').innerHTML = `<div class="aviso" style="margin:14px;">${esc(e.message)}</div>`; }
+}
+async function descargarDocumento(id) {
+  const d = _docsIdx[id]; if (!d) return;
+  showLoading();
+  try {
+    const blob = await blobDocumento(d);
+    if (blob) {
+      const a = document.createElement('a'), url = URL.createObjectURL(blob);
+      a.href = url; a.download = d.fichero; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } else {
+      const en = await enlacesDocumento(d);
+      window.open(en.descargar, '_blank', 'noopener');
+    }
+  } catch (e) { await appAlert(e.message, {type: 'error'}); }
+  finally { hideLoading(); }
+}
+// Enviar: se prepara el fichero (o el enlace) y luego se pulsa «Compartir» (los móviles piden que el compartir salga de
+// una pulsación). Si el navegador no sabe compartir, por correo o copiando el enlace.
+async function enviarDocumento(id) {
+  const d = _docsIdx[id]; if (!d) return;
+  showLoading();
+  let blob = null, en = null, error = '';
+  try { blob = await blobDocumento(d); } catch (e) { error = e.message; }
+  try { en = await enlacesDocumento(d); } catch (e) { if (!blob) error = error || e.message; }
+  hideLoading();
+  if (!blob && !en) { await appAlert(error || 'No se ha podido preparar el documento.', {type: 'error'}); return; }
+  const fichero = blob ? new File([blob], d.fichero, {type: blob.type || 'application/pdf'}) : null;
+  const puedeFichero = !!(fichero && navigator.canShare && navigator.canShare({files: [fichero]}));
+  const puedeEnlace = !!navigator.share && en && en.publico;
+  window._docEnvio = {d, fichero, en};
+  const enlace = en && en.publico ? en.abrir : '';
+  const asunto = encodeURIComponent(d.nombre + ' - SUGRAF');
+  const cuerpo = encodeURIComponent(`Hola,\n\nTe envío ${d.nombre}` + (enlace ? `:\n${enlace}` : ' (adjunto).') + '\n\nUn saludo.');
+  const opciones = [
+    puedeFichero ? `<button class="btn btn-primary btn-block" onclick="compartirDocumento(true)">&#10148; Enviar el PDF (WhatsApp, correo...)</button>` : '',
+    puedeEnlace ? `<button class="btn ${puedeFichero ? 'btn-ghost' : 'btn-primary'} btn-block" onclick="compartirDocumento(false)">&#128279; Enviar el enlace</button>` : '',
+    enlace ? `<a class="btn btn-ghost btn-block" href="mailto:?subject=${asunto}&body=${cuerpo}">&#9993; Por correo (con el enlace)</a>` : '',
+    enlace ? `<button class="btn btn-ghost btn-block" onclick="copiarEnlaceDocumento()">&#128203; Copiar el enlace</button>` : '',
+    !puedeFichero && blob ? `<button class="btn btn-ghost btn-block" onclick="descargarDocumento('${esc(d.id)}')">&#11015; Descargar el PDF para adjuntarlo</button>` : '',
+  ].filter(Boolean);
+  abrirHojaDoc(d, `<div class="interior" style="padding:16px;">
+      <div class="t-small" style="margin-bottom:12px;">${esc(d.fichero)} · ${pesoDoc(d.tamano)}${!blob ? '<br>Es grande para enviarlo como adjunto: se envía el enlace para verlo y descargarlo.' : ''}</div>
+      <div style="display:grid; gap:8px;">${opciones.join('') || '<div class="aviso">Este dispositivo no permite compartir. Descárgalo y adjúntalo a mano.</div>'}</div></div>`,
+    `<button class="btn btn-ghost" onclick="cerrarDocumento()">Cerrar</button>`);
+}
+async function compartirDocumento(conFichero) {
+  const {d, fichero, en} = window._docEnvio || {};
+  if (!d) return;
+  try {
+    if (conFichero) await navigator.share({files: [fichero], title: d.nombre, text: d.nombre + ' - SUGRAF'});
+    else await navigator.share({title: d.nombre, text: d.nombre + ' - SUGRAF', url: en.abrir});
+    cerrarDocumento();
+  } catch (e) { if (e.name !== 'AbortError') await appAlert('No se ha podido compartir: ' + e.message, {type: 'error'}); }
+}
+async function copiarEnlaceDocumento() {
+  const {en} = window._docEnvio || {};
+  if (!en) return;
+  try { await navigator.clipboard.writeText(en.abrir); await appAlert('Enlace copiado. Pégalo en el correo o en WhatsApp.', {type: 'success'}); }
+  catch (e) { await pedirTexto('Copia este enlace:', {texto: en.abrir}); }
 }
 
 // ===================================================================== arranque

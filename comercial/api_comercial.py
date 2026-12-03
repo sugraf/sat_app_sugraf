@@ -21,7 +21,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from comercial import actividad, analisis, control, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
+from comercial import actividad, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
 from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales, comprobar_clave,  # noqa: E402
                                 crear_token, normalizar, sesion_actual)
 
@@ -1644,5 +1644,53 @@ def marcar_productos_oferta(id_oferta: str, d: ProductosOferta, s: Sesion = Depe
         return {'seguimiento': ofertas.marcar_lineas(id_oferta, [k[:300] for k in d.claves][:80], d.estado.upper(), s.nombre, actividad.ahora())}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        _error(e)
+
+# ---------------------------------------------------------------- documentos (tarifas, ofertas especiales, catálogos)
+# Carpeta de Drive SAT-App/Comerciales/Documentos (ver comercial/documentos.py).
+def _documento_visible(s, id_doc):
+    doc = documentos.documento(id_doc)
+    if not doc:
+        raise HTTPException(status_code=404, detail='Ese documento ya no está en la carpeta Documentos. Recarga la lista.')
+    if doc['hasta'] and doc['hasta'] < date.today().isoformat() and s.rol != 'master':
+        raise HTTPException(status_code=404, detail='Esta oferta ya ha caducado.')
+    return doc
+
+
+@router.get('/documentos')
+def ver_documentos(recargar: bool = False, s: Sesion = Depends(sesion_actual)):
+    try:
+        raiz, _ = documentos.arbol(forzar=recargar)
+        return {'arbol': documentos.para_usuario(raiz, s.rol == 'master'), 'max_directo': documentos.MAX_DIRECTO}
+    except Exception as e:
+        _error(e)
+
+
+@router.get('/documentos/{id_doc}/archivo')
+def archivo_documento(id_doc: str, s: Sesion = Depends(sesion_actual)):
+    """El fichero en sí (para descargarlo o enviarlo como adjunto desde el móvil). Los de más de 4 MB no caben en
+    una respuesta de Vercel: para esos la app usa el enlace de Drive."""
+    from urllib.parse import quote
+    from fastapi.responses import Response
+    try:
+        doc = _documento_visible(s, id_doc)
+        if doc['tamano'] > documentos.MAX_DIRECTO:
+            raise HTTPException(status_code=413, detail='GRANDE|El documento es demasiado grande para enviarlo como fichero: se usa el enlace de Drive.')
+        datos = documentos.contenido(doc)
+        if len(datos) > documentos.MAX_DIRECTO:
+            raise HTTPException(status_code=413, detail='GRANDE|El documento es demasiado grande para enviarlo como fichero: se usa el enlace de Drive.')
+        tipo = 'application/pdf' if doc['tipo'] == 'pdf' else (doc['mime'] if not doc['google'] else 'application/octet-stream')
+        return Response(content=datos, media_type=tipo,
+                        headers={'Content-Disposition': f"inline; filename*=UTF-8''{quote(doc['fichero'])}", 'Cache-Control': 'private, max-age=300'})
+    except Exception as e:
+        _error(e)
+
+
+@router.post('/documentos/{id_doc}/enlace')
+def enlace_documento(id_doc: str, s: Sesion = Depends(sesion_actual)):
+    """Enlaces de Drive para ver (visor que funciona en cualquier móvil), descargar y compartir el documento."""
+    try:
+        return documentos.enlaces(_documento_visible(s, id_doc))
     except Exception as e:
         _error(e)
