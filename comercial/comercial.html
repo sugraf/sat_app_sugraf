@@ -577,10 +577,12 @@ function filaCliente(c, accion) {
 }
 
 // Filtros de la pantalla Clientes: control de visitas de la cartera, a recuperar y búsqueda en todos.
-let filtroClientes = 'toca', RECUPERAR = null, CONTROL = null;
-const FILTROS_CLIENTES = [['toca', 'Toca visitar'], ['demasiado', 'Visitados de más'], ['cartera', 'Mi cartera'], ['recuperar', 'A recuperar'], ['todos', 'Buscar en todos']];
+let filtroClientes = 'cartera', RECUPERAR = null, CONTROL = null;   // al entrar: su cartera (Master: buscar en todos; ver arranque)
+const FILTROS_CLIENTES = [['cartera', 'Mi cartera'], ['toca', 'Toca visitar'], ['demasiado', 'Visitados de más'], ['recuperar', 'A recuperar'], ['todos', 'Buscar en todos']];
 async function pintarClientes() {
-  document.getElementById('cli-filtros').innerHTML = FILTROS_CLIENTES.map(([k, t]) =>
+  // Master: «Buscar en todos» delante (es su opción por defecto); comerciales: «Mi cartera» delante.
+  const filtrosCli = YO.rol === 'master' ? [...FILTROS_CLIENTES.filter(f => f[0] === 'todos'), ...FILTROS_CLIENTES.filter(f => f[0] !== 'todos')] : FILTROS_CLIENTES;
+  document.getElementById('cli-filtros').innerHTML = filtrosCli.map(([k, t]) =>
     `<button class="chip ${filtroClientes === k ? 'on' : ''}" onclick="filtroClientes='${k}'; pintarClientes()">${YO.rol === 'master' && k === 'cartera' ? 'Carteras' : t}</button>`).join('');
   if (filtroClientes === 'recuperar') return pintarRecuperar();
   if (filtroClientes === 'todos') {
@@ -2958,6 +2960,7 @@ async function copiarEnlaceDocumento() {
   } else document.querySelectorAll('.solo-todos').forEach(s => s.style.display = 'none');
   document.querySelectorAll('.solo-master').forEach(el => el.style.display = YO.rol === 'master' ? '' : 'none');
   pintarLeyenda(); pintarClientePrecios(); pintarTiposAgenda();
+  if (YO.rol === 'master') filtroClientes = 'todos';   // Master entra buscando en todos los clientes
   definirAccionesRobot();
   mostrarVista();
   cargarClientes();  // en segundo plano, para que el buscador vaya rápido
