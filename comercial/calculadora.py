@@ -291,10 +291,13 @@ class Formula(str):
     (p. ej. la dirección, que el libro busca en su hoja Clientes). Si no la tiene, se escribe el texto."""
 
 
-def _anadir_filas(contenido, hoja, filas, crear_columnas=False):
+def _anadir_filas(contenido, hoja, filas, crear_columnas=False, extra=None):
     """Añade filas (cabecera -> valor) tras la última con datos. Cada celda copia el formato de la fila de encima.
-    Con crear_columnas (solo el registro de costes), las columnas que falten se añaden al final de la cabecera."""
+    Con crear_columnas (solo el registro de costes), las columnas que falten se añaden al final de la cabecera.
+    extra(wb), si se da, hace más cambios en el mismo libro antes de guardarlo (p. ej. añadir a las listas)."""
     wb = load_workbook(io.BytesIO(contenido))
+    if extra:
+        extra(wb)
     ws = wb[hoja] if hoja else wb.worksheets[0]
     cols = {_norm_col(c.value): c.column for c in ws[1] if c.value not in (None, '')}
     if crear_columnas:
@@ -472,7 +475,168 @@ def _procesar_maquinas(contenido):
     ult = next((f for f in reversed(form) if _texto(f.get('Cliente'))), {})
     ultimos = {k: str(ult.get(k) or '') for k in ('Condiciones', 'Validez oferta', 'Forma de pago', 'Garantia', 'Clausula extra')}
     return {'equipos': equipos, 'direcciones': direcciones, 'ultimos': ultimos, 'siguiente': _siguiente_maquina(form),
-            'dir_formula': dir_formula, 'eq_formula': eq_formula}
+            'dir_formula': dir_formula, 'eq_formula': eq_formula, 'proveedores': _listas_proveedores(contenido, equipos)}
+
+
+# ---------------------------------------------------------------- listas desplegables del Excel
+# Datos_maquinas.xlsx: hoja «Listas». Columna A = proveedores (nombre «Proveedores»); cada proveedor tiene su columna de
+# máquinas, con el nombre «ListaProveedorN» (N = su posición en Proveedores). En Formulario, la Máquina (E) se elige
+# de INDIRECT("ListaProveedor"&MATCH(Proveedor,...)). Ofertas_*.xlsx: hoja «Lista», columna A = productos.
+HOJA_LISTAS, HOJA_LISTA_PRODUCTOS = 'Listas', 'Lista'
+
+
+def _nombres(wb):
+    """{nombre: texto de la referencia} de los nombres definidos del libro (openpyxl 3.0 y 3.1)."""
+    dn = wb.defined_names
+    if hasattr(dn, 'items'):
+        return {k: v.attr_text for k, v in dn.items()}
+    return {d.name: d.attr_text for d in dn.definedName}
+
+
+def _poner_nombre(wb, nombre, ref):
+    from openpyxl.workbook.defined_name import DefinedName
+    dn = wb.defined_names
+    if hasattr(dn, 'items'):
+        if nombre in dn:
+            dn[nombre].attr_text = ref
+        else:
+            dn[nombre] = DefinedName(nombre, attr_text=ref)
+    else:
+        d = dn.get(nombre)
+        if d:
+            d.attr_text = ref
+        else:
+            dn.append(DefinedName(nombre, attr_text=ref))
+
+
+def _rango(ref):
+    """'Listas!$C$2:$C$217' -> ('C', 2, 217)."""
+    m = re.search(r'\$?([A-Z]+)\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$', ref or '')
+    return (m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))) if m else None
+
+
+def _columna_proveedores(wb):
+    """[(proveedor, letra de su columna en Listas)] en el orden de la lista Proveedores."""
+    ws, nombres = wb[HOJA_LISTAS], _nombres(wb)
+    r = _rango(nombres.get('Proveedores'))
+    if not r:
+        return []
+    out = []
+    for i, fila in enumerate(range(r[1], r[2] + 1), start=1):
+        prov = _texto(ws[f'{r[0]}{fila}'].value)
+        lista = _rango(nombres.get(f'ListaProveedor{i}'))
+        if prov:
+            out.append((prov, lista[0] if lista else None))
+    return out
+
+
+def _listas_proveedores(contenido, equipos):
+    """[{proveedor, maquinas}] con las máquinas de la hoja Listas y las de la hoja Equipos de ese proveedor."""
+    try:
+        wb = load_workbook(io.BytesIO(contenido), data_only=True)
+        ws, out = wb[HOJA_LISTAS], []
+        for prov, col in _columna_proveedores(wb):
+            maquinas = []
+            if col:
+                maquinas = [_texto(c.value) for c in ws[col][1:] if _texto(c.value)]
+            out.append({'proveedor': prov, 'maquinas': maquinas})
+        wb.close()
+    except Exception:
+        out = []
+    vistos = {o['proveedor'].upper(): o for o in out}
+    for e in equipos:
+        o = vistos.get(e['proveedor'].upper())
+        if o is None and e['proveedor']:
+            o = vistos[e['proveedor'].upper()] = {'proveedor': e['proveedor'], 'maquinas': []}
+            out.append(o)
+        if o is not None and e['maquina'] not in o['maquinas']:
+            o['maquinas'].append(e['maquina'])
+    return out
+
+
+def _anadir_maquina_a_listas(wb, proveedor, maquina, descripcion, caracteristicas):
+    """Añade la máquina (y si hace falta el proveedor) a la hoja Listas, ampliando sus nombres, y a la hoja Equipos para
+    que las fórmulas de Formulario encuentren su descripción. Devuelve lo que se ha añadido."""
+    hecho = []
+    if not proveedor or HOJA_LISTAS not in wb.sheetnames:
+        return hecho
+    ws, nombres = wb[HOJA_LISTAS], _nombres(wb)
+    provs = _columna_proveedores(wb)
+    pos = next((i for i, (p, _) in enumerate(provs, start=1) if p.upper() == proveedor.upper()), None)
+    if pos is None:
+        r = _rango(nombres.get('Proveedores'))
+        if not r:
+            return hecho
+        fila = r[2] + 1
+        ws[f'{r[0]}{fila}'] = proveedor
+        _poner_nombre(wb, 'Proveedores', f"{HOJA_LISTAS}!${r[0]}${r[1]}:${r[0]}${fila}")
+        provs.append((proveedor, None))
+        pos = len(provs)
+        hecho.append(f'proveedor «{proveedor}»')
+    col = provs[pos - 1][1]
+    if not col:
+        from openpyxl.utils import column_index_from_string, get_column_letter
+        usadas = [_rango(v)[0] for k, v in _nombres(wb).items() if k.startswith('ListaProveedor') and _rango(v)]
+        col = get_column_letter(max([column_index_from_string(c) for c in usadas] + [2]) + 1)
+        ws[f'{col}1'] = proveedor
+        _poner_nombre(wb, f'ListaProveedor{pos}', f"{HOJA_LISTAS}!${col}$2:${col}$2")
+    actuales = [_texto(c.value).upper() for c in ws[col][1:]]
+    if maquina.upper() not in actuales:
+        ultima = max([i for i, v in enumerate(actuales, start=2) if v] + [1])
+        ws[f'{col}{ultima + 1}'] = maquina
+        antes = _rango(_nombres(wb).get(f'ListaProveedor{pos}'))
+        fin = max(ultima + 1, antes[2] if antes else 2)       # sin acortar rangos que ya dejaban sitio libre
+        _poner_nombre(wb, f'ListaProveedor{pos}', f"{HOJA_LISTAS}!${col}$2:${col}${fin}")
+        hecho.append(f'máquina «{maquina}» en la lista de {proveedor}')
+    if 'Equipos' in wb.sheetnames:
+        eq = wb['Equipos']
+        if maquina.upper() not in {_texto(c.value).upper() for c in eq['A'][1:]}:
+            r = _ultima_fila(eq) + 1
+            for col_i in range(1, eq.max_column + 1):
+                if eq.cell(r - 1, col_i).has_style:
+                    eq.cell(r, col_i)._style = copiar(eq.cell(r - 1, col_i)._style)
+            for col_i, v in enumerate((maquina, proveedor, descripcion, caracteristicas), start=1):
+                eq.cell(r, col_i).value = v or None
+            hecho.append(f'equipo «{maquina}» en la hoja Equipos')
+    return hecho
+
+
+def _productos_lista(contenido):
+    try:
+        wb = load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
+        try:
+            if HOJA_LISTA_PRODUCTOS not in wb.sheetnames:
+                return []
+            vistos, out = set(), []
+            for (v,) in wb[HOJA_LISTA_PRODUCTOS].iter_rows(max_col=1, values_only=True):
+                t = _texto(v)
+                if t and t.upper() not in vistos:
+                    vistos.add(t.upper())
+                    out.append(t)
+            return out
+        finally:
+            wb.close()
+    except Exception:
+        return []
+
+
+def _anadir_productos_a_lista(wb, nombres):
+    """Añade a la hoja Lista (columna A, la del desplegable de Producto) los productos que no estén."""
+    if HOJA_LISTA_PRODUCTOS not in wb.sheetnames:
+        return []
+    ws = wb[HOJA_LISTA_PRODUCTOS]
+    actuales = {_texto(c.value).upper() for c in ws['A']}
+    hecho = []
+    for n in nombres:
+        if n.upper() in actuales:
+            continue
+        r = _ultima_fila(ws) + 1 if ws['A1'].value not in (None, '') else 1
+        if r > 1 and ws.cell(r - 1, 1).has_style:
+            ws.cell(r, 1)._style = copiar(ws.cell(r - 1, 1)._style)
+        ws.cell(r, 1).value = n
+        actuales.add(n.upper())
+        hecho.append(f'producto «{n}» en la hoja Lista')
+    return hecho
 
 
 def _clave_excel(t):
@@ -500,7 +664,7 @@ def _procesar_consumibles(contenido):
     cab, filas = _tabla(contenido)
     textos = [_texto(f.get(cab[0])) for f in filas] if cab else []
     ultimo = next((t for t in reversed(textos) if t and not t.isdigit()), '')
-    return {'columnas': cab, 'siguiente': ultimo or 'OFERTA ESPECIAL'}
+    return {'columnas': cab, 'siguiente': ultimo or 'OFERTA ESPECIAL', 'productos': _productos_lista(contenido)}
 
 
 def archivos_consumibles():
@@ -571,8 +735,20 @@ def oferta_maquina(p, usuario, libro=None):
             'Garantia': p.get('garantia', ''), 'Clausula extra': p.get('clausula', ''),
             'Categoria': _texto(eq.get('categoria') or eq.get('proveedor'))}
     costes = [_fila_costes(usuario, numero, 'Máquina', ofertas.FICHERO_MAQUINARIA, cli, fila['Maquina'], '', calc)]
+    # Máquina o proveedor que no están en los desplegables del libro: se añaden al guardar (si no se ha desmarcado).
+    proveedor, maquina = fila['Categoria'], fila['Maquina']
+    nuevos, extra = [], None
+    if p.get('anadir_lista', True) and proveedor:
+        lista = next((o for o in libro.get('proveedores', []) if o['proveedor'].upper() == proveedor.upper()), None)
+        if lista is None:
+            nuevos.append(f'Proveedor nuevo «{proveedor}» en la hoja Listas')
+        if lista is None or maquina.upper() not in {m.upper() for m in lista['maquinas']}:
+            nuevos.append(f'Máquina «{maquina}» en la lista de {proveedor} y en la hoja Equipos')
+        if nuevos:
+            d, c = str(descripcion), str(caract)
+            extra = lambda wb: _anadir_maquina_a_listas(wb, proveedor, maquina, d, c)  # noqa: E731
     return {'archivo': ofertas.FICHERO_MAQUINARIA, 'hoja': HOJA_MAQUINAS, 'numero': numero, 'filas': [fila], 'calculo': calc,
-            'costes': costes}
+            'costes': costes, 'nuevos': nuevos, 'extra': extra}
 
 
 FIJAS = {'no oferta', 'fecha', 'cliente', 'producto', 'margen', 'origen (archivo)', 'observaciones'}
@@ -593,7 +769,7 @@ def oferta_consumibles(p, usuario):
     numero = _texto(p.get('numero')) or info['siguiente']
     numero = int(numero) if numero.isdigit() else numero
     fecha = _fecha(p.get('fecha'))
-    filas, costes, calculos = [], [], []
+    filas, costes, calculos, nuevos_prod = [], [], [], []
     for prod in productos:
         nombre = _texto(prod.get('producto'))
         if not nombre:
@@ -627,7 +803,12 @@ def oferta_consumibles(p, usuario):
             fila[cols['observaciones']] = _texto(prod['observaciones'])
         filas.append(fila)
         calculos.append({'producto': nombre, 'formatos': calc_prod})
-    return {'archivo': archivo, 'hoja': None, 'numero': numero, 'filas': filas, 'calculo': calculos, 'costes': costes}
+        if prod.get('anadir_lista', True) and nombre.upper() not in {x.upper() for x in info.get('productos', [])} \
+                and nombre not in nuevos_prod:
+            nuevos_prod.append(nombre)
+    extra = (lambda wb: _anadir_productos_a_lista(wb, nuevos_prod)) if nuevos_prod else None
+    return {'archivo': archivo, 'hoja': None, 'numero': numero, 'filas': filas, 'calculo': calculos, 'costes': costes,
+            'nuevos': [f'Producto «{n}» en la lista de productos (hoja Lista)' for n in nuevos_prod], 'extra': extra}
 
 
 def guardar_maquina(p, usuario):
@@ -648,7 +829,7 @@ def guardar_consumibles(p, usuario):
 
 def _escribir(prep, meta, contenido):
     """Escribe las filas de la oferta y después su desglose en el registro de costes."""
-    nuevo, filas = _anadir_filas(contenido, prep['hoja'], prep['filas'])
+    nuevo, filas = _anadir_filas(contenido, prep['hoja'], prep['filas'], extra=prep.get('extra'))
     _guardar(meta, nuevo)
     _olvidar(prep['archivo'])
     aviso = ''

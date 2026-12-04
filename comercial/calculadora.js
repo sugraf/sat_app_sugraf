@@ -96,7 +96,7 @@ function calcVacia(tipo, cliente) {
     cons: {archivo: '', numero: '', productos: [calcProducto()]},
   };
 }
-function calcProducto() { return {producto: '', observaciones: '', formatos: [calcFormatoVacio()]}; }
+function calcProducto() { return {producto: '', observaciones: '', anadir_lista: true, formatos: [calcFormatoVacio()]}; }
 function calcFormatoVacio() {
   return {formato: '', columna_precio: '', columna_formato: '', columna_coste: '', coste: '', portes: '', reparto: '1',
           repercutir_portes: true, margen: String(CALC_AJ.ajustes.margen_consumibles), precio_manual: ''};
@@ -142,7 +142,6 @@ function pintarNumero() {
 
 function htmlMaquina() {
   const m = CALC.maquina, aj = CALC_AJ;
-  const opciones = (CALC_MAQ.equipos || []).map(e => `<option value="${esc(e.maquina)}">${esc(e.proveedor)}</option>`).join('');
   const it = m.instalacion;
   const segInst = [['ninguna', 'Sin instalación'], ['proveedor', 'Proveedor'], ['zaragoza', 'Zaragoza'], ['fuera', 'Fuera']]
     .map(([k, t]) => `<button class="${it.tipo === k ? 'on' : ''}" onclick="calcInstalacion('${k}')">${t}</button>`).join('');
@@ -159,12 +158,15 @@ function htmlMaquina() {
     <textarea id="calc-dir" style="min-height:60px">${esc(CALC.cliente ? CALC.cliente.direccion_oferta || '' : '')}</textarea>
     <div class="card" style="margin-top:14px;">
       <div class="tag-seg">Equipo</div>
-      <label for="calc-m-maquina" style="margin-top:4px;">Máquina</label>
-      <input id="calc-m-maquina" list="calc-equipos" value="${esc(m.equipo.maquina)}" placeholder="Busca en la hoja Equipos o escribe" autocomplete="off">
-      <datalist id="calc-equipos">${opciones}</datalist>
+      <label for="calc-m-proveedor" style="margin-top:4px;">Proveedor</label>
+      <input id="calc-m-proveedor" list="calc-proveedores" value="${esc(m.equipo.proveedor)}" placeholder="Elige de la lista o escribe uno nuevo" autocomplete="off">
+      <datalist id="calc-proveedores">${(CALC_MAQ.proveedores || []).map(o => `<option value="${esc(o.proveedor)}"></option>`).join('')}</datalist>
+      <label for="calc-m-maquina">Máquina</label>
+      <input id="calc-m-maquina" list="calc-equipos" value="${esc(m.equipo.maquina)}" placeholder="Elige de la lista o escribe una nueva" autocomplete="off">
+      <datalist id="calc-equipos">${opcionesMaquina(m.equipo.proveedor)}</datalist>
+      <div id="calc-m-nuevo"></div>
       <label for="calc-m-descripcion">Descripción</label><textarea id="calc-m-descripcion" style="min-height:60px">${esc(m.equipo.descripcion)}</textarea>
       <label for="calc-m-caracteristicas">Características</label><textarea id="calc-m-caracteristicas">${esc(m.equipo.caracteristicas)}</textarea>
-      ${cCampo('Proveedor / categoría', 'calc-m-proveedor', m.equipo.proveedor, 'autocomplete="off"')}
     </div>
     <div class="card">
       <div class="tag-seg">Costes (sin IVA)</div>
@@ -189,6 +191,50 @@ function htmlMaquina() {
     </details>`;
 }
 
+// ------------------------------------------------------------------ listas desplegables (las mismas que en el Excel)
+function calcListaProveedor(prov) {
+  return (CALC_MAQ.proveedores || []).find(o => o.proveedor.toUpperCase() === String(prov || '').trim().toUpperCase());
+}
+function opcionesMaquina(prov) {
+  const l = calcListaProveedor(prov);
+  const todas = l ? l.maquinas.map(m => [m, l.proveedor])
+    : (CALC_MAQ.proveedores || []).flatMap(o => o.maquinas.map(m => [m, o.proveedor]));
+  return todas.map(([m, p]) => `<option value="${esc(m)}">${esc(p)}</option>`).join('');
+}
+function calcProductosArchivo() {
+  const a = (CALC_CONS || []).find(x => x.archivo === CALC.cons.archivo);
+  return a ? (a.productos || []) : [];
+}
+function cAviso(texto, idCheck, marcado) {
+  return `<div class="aviso info" style="margin:8px 0 0;">${texto}
+    <label class="toggle" style="margin:6px 0 0;"><input type="checkbox" id="${idCheck}" ${marcado ? 'checked' : ''} data-calc> Añadirlo a la lista del Excel al guardar</label></div>`;
+}
+// Avisa cuando lo escrito no está en la lista: se podrá añadir al guardar.
+function pintarNuevos() {
+  if (CALC.tipo === 'maquina') {
+    const box = document.getElementById('calc-m-nuevo');
+    if (!box) return;
+    const m = CALC.maquina, prov = (m.equipo.proveedor || '').trim(), maq = (m.equipo.maquina || '').trim();
+    const l = calcListaProveedor(prov);
+    let t = '';
+    if (prov && !l) t = `El proveedor <b>${esc(prov)}</b> no está en la lista${maq ? ` y la máquina <b>${esc(maq)}</b> tampoco` : ''}.`;
+    else if (maq && l && !l.maquinas.some(x => x.toUpperCase() === maq.toUpperCase())) t = `<b>${esc(maq)}</b> no está en la lista de ${esc(l.proveedor)}.`;
+    else if (maq && !prov) t = 'Elige el proveedor para que la máquina quede en su lista.';
+    const html = t ? (prov ? cAviso(t, 'calc-m-anadir_lista', m.anadir_lista !== false) : `<div class="aviso" style="margin:8px 0 0;">${t}</div>`) : '';
+    if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  } else {
+    const lista = calcProductosArchivo().map(x => x.toUpperCase());
+    CALC.cons.productos.forEach((p, i) => {
+      const box = document.getElementById(`calc-p-${i}-nuevo`);
+      if (!box) return;
+      const n = (p.producto || '').trim();
+      const html = n && !lista.includes(n.toUpperCase())
+        ? cAviso(`<b>${esc(n)}</b> no está en la lista de productos de este archivo.`, `calc-p-${i}-anadir_lista`, p.anadir_lista !== false) : '';
+      if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+    });
+  }
+}
+
 function htmlConsumibles() {
   const k = CALC.cons;
   const ops = (CALC_CONS || []).map(a => `<option value="${esc(a.archivo)}" ${a.archivo === k.archivo ? 'selected' : ''} ${a.error ? 'disabled' : ''}>${esc(a.familia)} · ${esc(a.archivo)}${a.error ? ' (no accesible)' : ''}</option>`).join('');
@@ -196,6 +242,7 @@ function htmlConsumibles() {
     <label for="calc-c-archivo">Archivo de ofertas</label>
     <select id="calc-c-archivo" onchange="calcArchivo(this.value)"><option value="">Elegir...</option>${ops}</select>`;
   if (!k.archivo) return h + '<div class="empty">Elige el archivo para ver sus columnas de precio.</div>';
+  h += `<datalist id="calc-prod-lista">${calcProductosArchivo().map(x => `<option value="${esc(x)}"></option>`).join('')}</datalist>`;
   h += k.productos.map((p, i) => htmlProducto(p, i)).join('');
   h += `<button class="btn btn-ghost btn-block" style="margin-top:6px;" onclick="calcAnadirProducto()">+ Añadir producto</button>`;
   return h;
@@ -232,7 +279,8 @@ function htmlProducto(p, i) {
         <button class="btn btn-ghost btn-sm" onclick="calcBuscarArticulo(${i})">&#128269; Artículo</button>
         ${CALC.cons.productos.length > 1 ? `<button class="btn btn-ghost btn-sm" onclick="calcQuitarProducto(${i})">Quitar</button>` : ''}
       </div></div>
-    ${cCampo('Producto', `calc-p-${i}-producto`, p.producto, 'autocomplete="off"')}
+    ${cCampo('Producto', `calc-p-${i}-producto`, p.producto, 'autocomplete="off" list="calc-prod-lista" placeholder="Elige de la lista o escribe uno nuevo"')}
+    <div id="calc-p-${i}-nuevo"></div>
     ${formatos}
     <button class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick="calcAnadirFormato(${i})">+ Formato</button>
     ${cCampo('Observaciones', `calc-p-${i}-observaciones`, p.observaciones, 'autocomplete="off"')}
@@ -263,6 +311,7 @@ function leerCalculadora() {
     for (const k of ['maquina', 'descripcion', 'caracteristicas', 'proveedor']) m.equipo[k] = cVal('calc-m-' + k);
     for (const k of ['coste_equipo', 'portes', 'margen', 'precio_manual', 'condiciones', 'validez', 'forma_pago', 'garantia', 'clausula']) m[k] = cVal('calc-m-' + k);
     m.repercutir_portes = cVal('calc-m-repercutir');
+    if (cVal('calc-m-anadir_lista') !== undefined) m.anadir_lista = cVal('calc-m-anadir_lista');
     m.columna_precio = cVal('calc-m-columna');
     for (const k of ['importe', 'horas', 'km', 'horas_viaje']) { const v = cVal('calc-i-' + k); if (v !== undefined) m.instalacion[k] = v; }
   } else {
@@ -271,6 +320,7 @@ function leerCalculadora() {
     k.productos.forEach((p, i) => {
       if (cVal(`calc-p-${i}-producto`) === undefined) return;
       p.producto = cVal(`calc-p-${i}-producto`); p.observaciones = cVal(`calc-p-${i}-observaciones`);
+      if (cVal(`calc-p-${i}-anadir_lista`) !== undefined) p.anadir_lista = cVal(`calc-p-${i}-anadir_lista`);
       p.formatos.forEach((f, j) => {
         for (const key of Object.keys(f)) { const v = cVal(`calc-f-${i}-${j}-${key}`); if (v !== undefined) f[key] = v; }
       });
@@ -279,6 +329,7 @@ function leerCalculadora() {
 }
 function recalcular() {
   leerCalculadora();
+  pintarNuevos();
   if (CALC.tipo === 'maquina') {
     const box = document.getElementById('calc-res-maquina');
     if (!box) return;
@@ -337,12 +388,22 @@ function calcElegirCliente() {
 }
 
 // Al elegir una máquina de la hoja Equipos se rellenan descripción, características y proveedor (si están vacíos o eran de otra).
+// Al cambiar el proveedor, el desplegable de máquinas enseña solo las suyas (como en el Excel).
 document.addEventListener('change', e => {
-  if (e.target.id !== 'calc-m-maquina') return;
-  const eq = (CALC_MAQ.equipos || []).find(x => x.maquina === e.target.value);
-  if (!eq) return;
-  for (const k of ['descripcion', 'caracteristicas', 'proveedor']) document.getElementById('calc-m-' + k).value = eq[k] || '';
-  leerCalculadora();
+  if (e.target.id === 'calc-m-proveedor' || (e.target.id === 'calc-m-maquina')) {
+    const prov = document.getElementById('calc-m-proveedor'), maq = document.getElementById('calc-m-maquina');
+    if (e.target.id === 'calc-m-maquina') {
+      const eq = (CALC_MAQ.equipos || []).find(x => x.maquina === maq.value);
+      if (eq) for (const k of ['descripcion', 'caracteristicas']) document.getElementById('calc-m-' + k).value = eq[k] || '';
+      if (!prov.value.trim()) {
+        const l = (CALC_MAQ.proveedores || []).find(o => o.maquinas.includes(maq.value));
+        if (l || eq) prov.value = l ? l.proveedor : eq.proveedor;
+      }
+    }
+    document.getElementById('calc-equipos').innerHTML = opcionesMaquina(prov.value);
+    leerCalculadora();
+    pintarNuevos();
+  }
 });
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#view-calculadora')) recalcular(); });
 document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#view-calculadora')) recalcular(); });
@@ -393,7 +454,7 @@ function calcCuerpo() {
     const m = c.maquina;
     return {cliente: c.cliente, fecha: c.fecha, equipo: {...m.equipo, categoria: m.equipo.proveedor},
       coste_equipo: m.coste_equipo, portes: m.portes, repercutir_portes: m.repercutir_portes, instalacion: m.instalacion,
-      margen: m.margen, precio_manual: m.precio_manual || null, columna_precio: m.columna_precio,
+      margen: m.margen, precio_manual: m.precio_manual || null, columna_precio: m.columna_precio, anadir_lista: m.anadir_lista !== false,
       condiciones: m.condiciones, validez: m.validez, forma_pago: m.forma_pago, garantia: m.garantia, clausula: m.clausula};
   }
   return {cliente: c.cliente, fecha: c.fecha, archivo: c.cons.archivo, numero: c.cons.numero,
@@ -413,6 +474,7 @@ async function calcVistaPrevia() {
     <div class="aviso info">Se añadirá ${v.filas.length === 1 ? 'esta fila' : `estas ${v.filas.length} filas`} al final de <b>${esc(v.archivo)}</b>${v.hoja ? ` (hoja «${esc(v.hoja)}»)` : ''},
       y el desglose de costes a <b>costos_ofertas.xlsx</b>. Precios en base imponible, sin IVA.
       ${CALC.tipo === 'maquina' ? '<br>El nº de oferta definitivo se toma del Excel justo al guardar.' : ''}</div>
+    ${(v.nuevos || []).length ? `<div class="aviso info"><b>Se añadirá a las listas del Excel:</b><br>${v.nuevos.map(esc).join('<br>')}</div>` : ''}
     ${[...new Set(avisos)].map(a => `<div class="aviso">${esc(a)}</div>`).join('')}
     <div class="aviso">No tengas el Excel abierto mientras se guarda.</div>
     ${filas}`;

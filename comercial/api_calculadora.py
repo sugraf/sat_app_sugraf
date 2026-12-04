@@ -62,7 +62,7 @@ def articulos(q: str = '', s: Sesion = Depends(sesion_actual)):
 @router.get('/maquinas')
 def maquinas(s: Sesion = Depends(sesion_actual)):
     d = _llamar(calculadora.libro_maquinas)
-    return {'equipos': d['equipos'], 'ultimos': d['ultimos'], 'siguiente': d['siguiente']}
+    return {'equipos': d['equipos'], 'ultimos': d['ultimos'], 'siguiente': d['siguiente'], 'proveedores': d.get('proveedores', [])}
 
 
 @router.get('/consumibles')
@@ -105,4 +105,4 @@ def _vista(prep):
     def limpio(f):
         return {k: (v.strftime('%d/%m/%Y') if hasattr(v, 'strftime') else v) for k, v in f.items() if v not in (None, '')}
     return {'archivo': prep['archivo'], 'hoja': prep['hoja'], 'numero': prep['numero'],
-            'filas': [limpio(f) for f in prep['filas']], 'calculo': prep['calculo']}
+            'filas': [limpio(f) for f in prep['filas']], 'calculo': prep['calculo'], 'nuevos': prep.get('nuevos', [])}
