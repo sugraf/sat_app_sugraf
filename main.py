@@ -93,6 +93,10 @@ def view_comercial_antigua():
 def get_robot_comercial():
     return FileResponse(os.path.join(os.path.dirname(__file__), "comercial", "robot.js"), media_type="application/javascript")
 
+@app.get("/comercial/calculadora.js")
+def get_calculadora_comercial():
+    return FileResponse(os.path.join(os.path.dirname(__file__), "comercial", "calculadora.js"), media_type="application/javascript")
+
 @app.get("/comercial/manifest.json")
 def get_manifest_comercial():
     return JSONResponse(content={

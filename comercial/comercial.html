@@ -340,8 +340,24 @@
       <h2>Ofertas y precios dados</h2>
       <select id="seg-comercial" class="solo-todos" style="width:auto; max-width:48%;" onchange="SEG=null; cargarSeguimiento()"></select>
     </div>
+    <button class="btn btn-primary btn-block" style="margin-bottom:12px;" onclick="nuevaOferta()">+ Nueva oferta (calculadora)</button>
     <div id="seg-controles"></div>
     <div id="seg-lista"><div class="empty">Cargando...</div></div>
+  </div>
+
+  <!-- ============ NUEVA OFERTA: calculadora de costes y márgenes (calculadora.js) ============ -->
+  <div class="container view" id="view-calculadora">
+    <div class="row between" style="margin:8px 0 8px; gap:8px;">
+      <button class="btn btn-ghost btn-sm" onclick="irA('seguimiento')">&lsaquo; Ofertas</button>
+      <h2 style="margin:0;">Nueva oferta</h2>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-ghost btn-sm" onclick="calcNueva()" title="Empezar de cero">&#8635;</button>
+        <button class="btn btn-ghost btn-sm" onclick="calcAjustes()" title="Tarifas y márgenes">&#9881;</button>
+      </div>
+    </div>
+    <div class="t-small" style="margin-bottom:6px;">Precio = coste / (1 − margen). Todo en base imponible, sin IVA.</div>
+    <div id="calc-cuerpo"></div>
+    <button class="btn btn-primary btn-block" style="margin:16px 0 90px;" onclick="calcVistaPrevia()">Vista previa</button>
   </div>
 
   <!-- ============ RUTA ============ -->
@@ -408,6 +424,28 @@
       </div>
       <label class="toggle"><input type="checkbox" id="pick-mios" onchange="pintarPicker()"> Solo mis clientes</label>
       <div id="pick-lista"></div>
+    </div></div>
+  </div>
+
+  <!-- ============ HOJAS DE LA CALCULADORA ============ -->
+  <div class="sheet" id="sh-calc-vista">
+    <div class="sheet-cab"><b>Vista previa de la oferta</b><button class="x" onclick="cerrarHoja('sh-calc-vista')">&times;</button></div>
+    <div class="sheet-cuerpo"><div class="interior" id="calc-vista-cuerpo"></div></div>
+    <div class="sheet-pie"><button class="btn btn-ghost" onclick="cerrarHoja('sh-calc-vista')">Corregir</button><button class="btn btn-primary" onclick="calcGuardar()">Guardar en el Excel</button></div>
+  </div>
+  <div class="sheet" id="sh-calc-aj">
+    <div class="sheet-cab"><b>Ajustes de la calculadora</b><button class="x" onclick="cerrarHoja('sh-calc-aj')">&times;</button></div>
+    <div class="sheet-cuerpo"><div class="interior" id="calc-aj-cuerpo"></div></div>
+    <div class="sheet-pie" id="calc-aj-pie"></div>
+  </div>
+  <div class="sheet" id="sh-calc-art">
+    <div class="sheet-cab"><b>Buscar artículo</b><button class="x" onclick="cerrarHoja('sh-calc-art')">&times;</button></div>
+    <div class="sheet-cuerpo"><div class="interior">
+      <div class="buscador" style="margin-top:10px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="calc-art-q" placeholder="Referencia o descripción..." oninput="calcArtBuscar()">
+      </div>
+      <div id="calc-art-lista" style="margin-top:10px;"></div>
     </div></div>
   </div>
 
@@ -508,7 +546,7 @@ function colorClase(clase){ return (YO && YO.colores[clase]) ? YO.colores[clase]
 function chipPrecio(p, tam='') { if(!p) return ''; return `<span class="precio ${tam}"><i style="background:${colorClase(p.clase)}"></i>${eur(p.precio)}</span>`; }
 
 // ===================================================================== navegación
-const VISTAS = ['hoy','clientes','ficha','precios','pedidos','agenda','ruta','seguimiento','documentos'];
+const VISTAS = ['hoy','clientes','ficha','precios','pedidos','agenda','ruta','seguimiento','documentos','calculadora'];
 function irA(v) { location.hash = v; }
 function mostrarVista() {
   if (!TOKEN) return;
@@ -516,7 +554,7 @@ function mostrarVista() {
   const [vista, arg] = h.split('/');
   const v = VISTAS.includes(vista) ? vista : 'hoy';
   document.querySelectorAll('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
-  document.querySelectorAll('.nav button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v || (v === 'ficha' && b.dataset.v === 'clientes')));
+  document.querySelectorAll('.nav button[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v || (v === 'ficha' && b.dataset.v === 'clientes') || (v === 'calculadora' && b.dataset.v === 'seguimiento')));
   window.scrollTo(0, 0);
   if (v === 'hoy') cargarHoy();
   if (v === 'clientes') pintarClientes();
@@ -527,6 +565,7 @@ function mostrarVista() {
   if (v === 'seguimiento') cargarSeguimiento();
   if (v === 'pedidos') abrirPedidos();
   if (v === 'documentos') cargarDocumentos();
+  if (v === 'calculadora') abrirCalculadora();
   actualizarPieRuta();
 }
 window.addEventListener('hashchange', mostrarVista);
@@ -2966,6 +3005,7 @@ async function copiarEnlaceDocumento() {
   cargarClientes();  // en segundo plano, para que el buscador vaya rápido
 })();
 </script>
+<script src="/comercial/calculadora.js"></script>
 <script src="/comercial/robot.js"></script>
 </body>
 </html>

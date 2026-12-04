@@ -27,6 +27,9 @@ from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales,
 
 router = APIRouter()
 
+from comercial.api_calculadora import router as _calculadora_router  # noqa: E402
+router.include_router(_calculadora_router, prefix='/calculadora')
+
 # Listas de opciones (instrucciones, apartados 4, 6 y 7). Se pueden cambiar aquí.
 OPCIONES = {
     'temas': ['Reposición de consumibles', 'Revisión de precios', 'Presentación de productos',
