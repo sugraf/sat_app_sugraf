@@ -2825,8 +2825,8 @@ function pintarDiaMes() {
 
 // ===================================================================== DOCUMENTOS
 // Tarifas, ofertas especiales y catálogos: carpeta de Drive SAT-App/Comerciales/Documentos (cada carpeta, una sección).
-// Ver: visor de Drive (funciona en cualquier móvil). Descargar y enviar: el fichero en sí si es pequeño (se puede mandar
-// como adjunto por WhatsApp o correo desde el móvil); si pesa más de 4 MB, el enlace de Drive.
+// Ver: visor de Drive (funciona en cualquier móvil). Descargar y enviar: siempre el PDF en sí (se manda como adjunto por
+// WhatsApp, correo...). Nunca se comparte un enlace. Los de más de 4 MB se bajan por trozos y se juntan en el móvil.
 let DOCS = null, DOCS_MAX = 4 * 1024 * 1024;
 const _docsIdx = {}, _docsBlobs = {};
 async function cargarDocumentos(recargar = false) {
@@ -2877,14 +2877,28 @@ function pintarDocumentos() {
   cont.innerHTML = (DOCS.documentos.map(d => htmlDoc(d)).join('') + DOCS.carpetas.map(c => htmlCarpetaDocs(c, 0)).join(''))
     || '<div class="empty">Todavía no hay documentos. Se suben en Drive, en la carpeta SAT-App › Comerciales › Documentos.</div>';
 }
-// El fichero en sí (con la sesión), para descargarlo o enviarlo como adjunto. null si es grande (se usa el enlace).
+// El fichero en sí (con la sesión), para descargarlo o enviarlo como adjunto. Los grandes no caben en una respuesta del
+// servidor: se piden por trozos (?parte=0, 1, 2...) y se juntan aquí.
 async function blobDocumento(d) {
   if (_docsBlobs[d.id]) return _docsBlobs[d.id];
-  if (d.tamano > DOCS_MAX) return null;
-  const r = await fetch('/api/comercial/documentos/' + encodeURIComponent(d.id) + '/archivo', {headers: {'Authorization': 'Bearer ' + TOKEN}});
-  if (r.status === 413) return null;
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'No se ha podido descargar el documento.'); }
-  const blob = await r.blob();
+  const url = '/api/comercial/documentos/' + encodeURIComponent(d.id) + '/archivo';
+  const pedir = async q => {
+    const r = await fetch(url + q, {headers: {'Authorization': 'Bearer ' + TOKEN}});
+    if (!r.ok && r.status !== 413) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || 'No se ha podido descargar el documento.'); }
+    return r;
+  };
+  let blob = null;
+  if (!(d.tamano > DOCS_MAX)) {
+    const r = await pedir('');
+    if (r.ok) blob = await r.blob();
+  }
+  if (!blob) {
+    const r0 = await pedir('?parte=0');
+    const total = +r0.headers.get('X-Total') || 0, trozo = +r0.headers.get('X-Trozo') || 1, tipo = r0.headers.get('X-Tipo') || 'application/pdf';
+    const partes = [await r0.blob()];
+    for (let i = 1; i * trozo < total; i++) partes.push(await (await pedir('?parte=' + i)).blob());
+    blob = new Blob(partes, {type: tipo});
+  }
   _docsBlobs[d.id] = blob;
   return blob;
 }
@@ -2912,13 +2926,12 @@ async function verDocumento(id) {
   try { en = await enlacesDocumento(d); } catch (e) { en = null; }
   if (en && en.publico) {
     document.getElementById('doc-cuerpo').innerHTML = `<iframe class="doc-visor" src="${esc(en.ver)}" allow="autoplay" title="${esc(d.nombre)}"></iframe>
-      <div class="t-small" style="padding:8px 14px;">¿No se ve bien? <a href="${esc(en.abrir)}" target="_blank" rel="noopener">Abrir en Drive</a></div>`;
+      <div class="t-small" style="padding:8px 14px;">¿No se ve bien? <a href="#" onclick="descargarDocumento('${esc(id)}'); return false;">Descarga el PDF</a></div>`;
     return;
   }
-  // Sin enlace público: el PDF desde la app (si es pequeño).
+  // Sin enlace público: el PDF desde la app.
   try {
     const blob = await blobDocumento(d);
-    if (!blob) throw new Error('El documento es grande y no se ha podido abrir el visor de Drive' + (en && en.error ? ` (${en.error})` : '') + '.');
     if (_docUrlObjeto) URL.revokeObjectURL(_docUrlObjeto);
     _docUrlObjeto = URL.createObjectURL(blob);
     document.getElementById('doc-cuerpo').innerHTML = `<iframe class="doc-visor" src="${_docUrlObjeto}" title="${esc(d.nombre)}"></iframe>
@@ -2930,60 +2943,40 @@ async function descargarDocumento(id) {
   showLoading();
   try {
     const blob = await blobDocumento(d);
-    if (blob) {
-      const a = document.createElement('a'), url = URL.createObjectURL(blob);
-      a.href = url; a.download = d.fichero; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } else {
-      const en = await enlacesDocumento(d);
-      window.open(en.descargar, '_blank', 'noopener');
-    }
+    const a = document.createElement('a'), url = URL.createObjectURL(blob);
+    a.href = url; a.download = d.fichero; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { await appAlert(e.message, {type: 'error'}); }
   finally { hideLoading(); }
 }
-// Enviar: se prepara el fichero (o el enlace) y luego se pulsa «Compartir» (los móviles piden que el compartir salga de
-// una pulsación). Si el navegador no sabe compartir, por correo o copiando el enlace.
+// Enviar: se prepara el PDF y luego se pulsa «Compartir el PDF» (los móviles piden que el compartir salga de una
+// pulsación). Nunca se envía un enlace: si el navegador no sabe compartir ficheros, se descarga para adjuntarlo a mano.
 async function enviarDocumento(id) {
   const d = _docsIdx[id]; if (!d) return;
   showLoading();
-  let blob = null, en = null, error = '';
-  try { blob = await blobDocumento(d); } catch (e) { error = e.message; }
-  try { en = await enlacesDocumento(d); } catch (e) { if (!blob) error = error || e.message; }
+  let blob = null;
+  try { blob = await blobDocumento(d); }
+  catch (e) { hideLoading(); await appAlert(e.message || 'No se ha podido preparar el documento.', {type: 'error'}); return; }
   hideLoading();
-  if (!blob && !en) { await appAlert(error || 'No se ha podido preparar el documento.', {type: 'error'}); return; }
-  const fichero = blob ? new File([blob], d.fichero, {type: blob.type || 'application/pdf'}) : null;
-  const puedeFichero = !!(fichero && navigator.canShare && navigator.canShare({files: [fichero]}));
-  const puedeEnlace = !!navigator.share && en && en.publico;
-  window._docEnvio = {d, fichero, en};
-  const enlace = en && en.publico ? en.abrir : '';
-  const asunto = encodeURIComponent(d.nombre + ' - SUGRAF');
-  const cuerpo = encodeURIComponent(`Hola,\n\nTe envío ${d.nombre}` + (enlace ? `:\n${enlace}` : ' (adjunto).') + '\n\nUn saludo.');
+  const fichero = new File([blob], d.fichero, {type: blob.type || 'application/pdf'});
+  const puedeFichero = !!(navigator.canShare && navigator.canShare({files: [fichero]}));
+  window._docEnvio = {d, fichero};
   const opciones = [
-    puedeFichero ? `<button class="btn btn-primary btn-block" onclick="compartirDocumento(true)">&#10148; Enviar el PDF (WhatsApp, correo...)</button>` : '',
-    puedeEnlace ? `<button class="btn ${puedeFichero ? 'btn-ghost' : 'btn-primary'} btn-block" onclick="compartirDocumento(false)">&#128279; Enviar el enlace</button>` : '',
-    enlace ? `<a class="btn btn-ghost btn-block" href="mailto:?subject=${asunto}&body=${cuerpo}">&#9993; Por correo (con el enlace)</a>` : '',
-    enlace ? `<button class="btn btn-ghost btn-block" onclick="copiarEnlaceDocumento()">&#128203; Copiar el enlace</button>` : '',
-    !puedeFichero && blob ? `<button class="btn btn-ghost btn-block" onclick="descargarDocumento('${esc(d.id)}')">&#11015; Descargar el PDF para adjuntarlo</button>` : '',
+    puedeFichero ? `<button class="btn btn-primary btn-block" onclick="compartirDocumento()">&#10148; Compartir el PDF (WhatsApp, correo...)</button>` : '',
+    `<button class="btn ${puedeFichero ? 'btn-ghost' : 'btn-primary'} btn-block" onclick="descargarDocumento('${esc(d.id)}')">&#11015; Descargar el PDF</button>`,
   ].filter(Boolean);
   abrirHojaDoc(d, `<div class="interior" style="padding:16px;">
-      <div class="t-small" style="margin-bottom:12px;">${esc(d.fichero)} · ${pesoDoc(d.tamano)}${!blob ? '<br>Es grande para enviarlo como adjunto: se envía el enlace para verlo y descargarlo.' : ''}</div>
-      <div style="display:grid; gap:8px;">${opciones.join('') || '<div class="aviso">Este dispositivo no permite compartir. Descárgalo y adjúntalo a mano.</div>'}</div></div>`,
+      <div class="t-small" style="margin-bottom:12px;">${esc(d.fichero)} · ${pesoDoc(d.tamano || blob.size)}${!puedeFichero ? '<br>Este navegador no permite compartir ficheros: descárgalo y adjúntalo a mano.' : ''}</div>
+      <div style="display:grid; gap:8px;">${opciones.join('')}</div></div>`,
     `<button class="btn btn-ghost" onclick="cerrarDocumento()">Cerrar</button>`);
 }
-async function compartirDocumento(conFichero) {
-  const {d, fichero, en} = window._docEnvio || {};
+async function compartirDocumento() {
+  const {d, fichero} = window._docEnvio || {};
   if (!d) return;
   try {
-    if (conFichero) await navigator.share({files: [fichero], title: d.nombre, text: d.nombre + ' - SUGRAF'});
-    else await navigator.share({title: d.nombre, text: d.nombre + ' - SUGRAF', url: en.abrir});
+    await navigator.share({files: [fichero], title: d.nombre, text: d.nombre + ' - SUGRAF'});
     cerrarDocumento();
   } catch (e) { if (e.name !== 'AbortError') await appAlert('No se ha podido compartir: ' + e.message, {type: 'error'}); }
-}
-async function copiarEnlaceDocumento() {
-  const {en} = window._docEnvio || {};
-  if (!en) return;
-  try { await navigator.clipboard.writeText(en.abrir); await appAlert('Enlace copiado. Pégalo en el correo o en WhatsApp.', {type: 'success'}); }
-  catch (e) { await pedirTexto('Copia este enlace:', {texto: en.abrir}); }
 }
 
 // ===================================================================== arranque

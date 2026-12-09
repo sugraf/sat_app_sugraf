@@ -1701,19 +1701,24 @@ def ver_documentos(recargar: bool = False, s: Sesion = Depends(sesion_actual)):
 
 
 @router.get('/documentos/{id_doc}/archivo')
-def archivo_documento(id_doc: str, s: Sesion = Depends(sesion_actual)):
-    """El fichero en sí (para descargarlo o enviarlo como adjunto desde el móvil). Los de más de 4 MB no caben en
-    una respuesta de Vercel: para esos la app usa el enlace de Drive."""
+def archivo_documento(id_doc: str, parte: int = -1, s: Sesion = Depends(sesion_actual)):
+    """El fichero en sí (para descargarlo o enviarlo como PDF adjunto desde el móvil). Los de más de 4 MB no caben en
+    una respuesta de Vercel: para esos la app pide el fichero por trozos (?parte=0, 1, 2...) y los junta."""
     from urllib.parse import quote
     from fastapi.responses import Response
     try:
         doc = _documento_visible(s, id_doc)
+        tipo = 'application/pdf' if doc['tipo'] == 'pdf' else (doc['mime'] if not doc['google'] else 'application/octet-stream')
+        if parte >= 0:
+            datos, total = documentos.trozo(doc, parte)
+            return Response(content=datos, media_type='application/octet-stream',
+                            headers={'X-Total': str(total), 'X-Trozo': str(documentos.TROZO), 'X-Tipo': tipo,
+                                     'Cache-Control': 'private, max-age=300'})
         if doc['tamano'] > documentos.MAX_DIRECTO:
-            raise HTTPException(status_code=413, detail='GRANDE|El documento es demasiado grande para enviarlo como fichero: se usa el enlace de Drive.')
+            raise HTTPException(status_code=413, detail='GRANDE|El documento es grande: se descarga por trozos.')
         datos = documentos.contenido(doc)
         if len(datos) > documentos.MAX_DIRECTO:
-            raise HTTPException(status_code=413, detail='GRANDE|El documento es demasiado grande para enviarlo como fichero: se usa el enlace de Drive.')
-        tipo = 'application/pdf' if doc['tipo'] == 'pdf' else (doc['mime'] if not doc['google'] else 'application/octet-stream')
+            raise HTTPException(status_code=413, detail='GRANDE|El documento es grande: se descarga por trozos.')
         return Response(content=datos, media_type=tipo,
                         headers={'Content-Disposition': f"inline; filename*=UTF-8''{quote(doc['fichero'])}", 'Cache-Control': 'private, max-age=300'})
     except Exception as e:
@@ -1722,7 +1727,7 @@ def archivo_documento(id_doc: str, s: Sesion = Depends(sesion_actual)):
 
 @router.post('/documentos/{id_doc}/enlace')
 def enlace_documento(id_doc: str, s: Sesion = Depends(sesion_actual)):
-    """Enlaces de Drive para ver (visor que funciona en cualquier móvil), descargar y compartir el documento."""
+    """Enlaces de Drive para el visor del documento (funciona en cualquier móvil). No se comparten: se envía el PDF."""
     try:
         return documentos.enlaces(_documento_visible(s, id_doc))
     except Exception as e:

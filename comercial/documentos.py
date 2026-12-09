@@ -28,7 +28,8 @@ ORDEN_SECCIONES = ['tarifas', 'ofertas especiales', 'catalogos']
 EXTENSIONES = ('.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx')
 MIME_GOOGLE = {   # Documentos, hojas y presentaciones de Google: se exportan a PDF
     'application/vnd.google-apps.document', 'application/vnd.google-apps.spreadsheet', 'application/vnd.google-apps.presentation'}
-MAX_DIRECTO = 4 * 1024 * 1024    # más que esto no cabe en una respuesta de Vercel: se usa el enlace de Drive
+MAX_DIRECTO = 4 * 1024 * 1024    # más que esto no cabe en una respuesta de Vercel: se baja por trozos
+TROZO = 3 * 1024 * 1024          # tamaño de cada trozo de los documentos grandes (cabe holgado en una respuesta de Vercel)
 CACHE_SEG = 300
 
 _lock = threading.Lock()
@@ -159,6 +160,21 @@ def contenido(doc):
     while not terminado:
         _, terminado = descarga.next_chunk()
     return fh.getvalue()
+
+
+def trozo(doc, parte):
+    """Trozo número `parte` (desde 0) del documento y su tamaño total, para bajar por partes los que no caben en una
+    sola respuesta de Vercel. Los ficheros normales se piden a Drive por rango; los de Google se exportan y se cortan."""
+    inicio = parte * TROZO
+    if doc['google'] or not doc['tamano']:
+        datos = contenido(doc)
+        return datos[inicio:inicio + TROZO], len(datos)
+    total = doc['tamano']
+    if inicio >= total:
+        return b'', total
+    peticion = almacen._drive().files().get_media(fileId=doc['id'], supportsAllDrives=True)
+    peticion.headers['Range'] = f'bytes={inicio}-{min(inicio + TROZO, total) - 1}'
+    return peticion.execute(), total
 
 
 def enlaces(doc):
