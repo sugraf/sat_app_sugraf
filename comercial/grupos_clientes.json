@@ -3,19 +3,6 @@
  "grupos": [
   {
    "codigos": [
-    "325",
-    "2200"
-   ],
-   "principal": "325",
-   "confianza": "alta",
-   "motivo": "Mismo NIF B50551928, razón SERITRES SERIGRAFIA, dirección, teléfono y email",
-   "nombres": [
-    "SERITRES SERIGRAFIA, S.L.U.",
-    "SERITRES SERIGRAFIA"
-   ]
-  },
-  {
-   "codigos": [
     "246",
     "1312"
    ],
@@ -25,19 +12,6 @@
    "nombres": [
     "A.G.M. CATEDRA MIGUEL DE CERVANTES",
     "ACADEMIA GENERAL MILITAR (CATEDRA CERVANTES)"
-   ]
-  },
-  {
-   "codigos": [
-    "65",
-    "2139"
-   ],
-   "principal": "65",
-   "confianza": "alta",
-   "motivo": "Calidad Gráfica: mismo NIF y teléfono; 2139 es la sección servicio técnico/repuestos CTP",
-   "nombres": [
-    "CALIDAD GRAFICA, S.L.",
-    "CALIDAD GRAFICA, S.L."
    ]
   },
   {
@@ -53,49 +27,6 @@
     "D. VALENTIN DE CASTRO PEÑA",
     "SERIGRAFIA VALENTIN",
     "DE CASTRO PARDO, CAROLINA"
-   ]
-  },
-  {
-   "codigos": [
-    "85",
-    "1337",
-    "1338",
-    "1353"
-   ],
-   "principal": "85",
-   "confianza": "alta",
-   "motivo": "Editorial Luis Vives: mismo NIF, dirección y contacto; códigos por departamento",
-   "nombres": [
-    "EDITORIAL LUIS VIVES",
-    "EDITORIAL LUIS VIVES",
-    "EDITORIAL LUIS VIVES",
-    "EDITORIAL LUIS VIVES"
-   ]
-  },
-  {
-   "codigos": [
-    "115",
-    "2167"
-   ],
-   "principal": "115",
-   "confianza": "alta",
-   "motivo": "Gambon S.A.: mismo NIF, dirección y teléfono; 2167 sección maquinaria",
-   "nombres": [
-    "GAMBON S.A.",
-    "GAMBON, S.A."
-   ]
-  },
-  {
-   "codigos": [
-    "346",
-    "2183"
-   ],
-   "principal": "346",
-   "confianza": "alta",
-   "motivo": "Tipo Línea S.A.: mismo NIF y email; 2183 sección varios",
-   "nombres": [
-    "TIPO LINEA, S.A.",
-    "TIPO LINEA, S.A."
    ]
   },
   {
@@ -167,47 +98,6 @@
   },
   {
    "codigos": [
-    "122",
-    "801",
-    "802"
-   ],
-   "principal": "122",
-   "confianza": "alta",
-   "motivo": "Gráficas Alós: mismo NIF, dirección y email; códigos por consumo (planchas/tintas)",
-   "nombres": [
-    "GRAFICAS ALOS, S.A.",
-    "GRAFICAS ALOS, S.A.",
-    "GRAFICAS ALOS, S.A."
-   ]
-  },
-  {
-   "codigos": [
-    "170",
-    "959"
-   ],
-   "principal": "959",
-   "confianza": "alta",
-   "motivo": "Gráficas Zar: mismo NIF y dirección; códigos por sección",
-   "nombres": [
-    "GRAFICAS ZAR, S.L.",
-    "GRAFICAS ZAR, S.L."
-   ]
-  },
-  {
-   "codigos": [
-    "1086",
-    "2479"
-   ],
-   "principal": "1086",
-   "confianza": "alta",
-   "motivo": "Henneo Print: mismo NIF y contacto; 2479 sección plotter",
-   "nombres": [
-    "HENNEO PRINT SL",
-    "HENNEO PRINT SL"
-   ]
-  },
-  {
-   "codigos": [
     "193",
     "1627"
    ],
@@ -230,19 +120,6 @@
    "nombres": [
     "D. FERNANDO ENCINAR RAMON",
     "MOISES FORGRAFIC, S.L."
-   ]
-  },
-  {
-   "codigos": [
-    "280",
-    "1496"
-   ],
-   "principal": "280",
-   "confianza": "alta",
-   "motivo": "Musigraf Joval: mismo NIF, dirección y teléfono",
-   "nombres": [
-    "MUSIGRAF JOVAL, S.L.",
-    "IMPRENTA MUSIGRAF JOVAL, S.L"
    ]
   },
   {
@@ -312,36 +189,6 @@
   },
   {
    "codigos": [
-    "499",
-    "820",
-    "821",
-    "822"
-   ],
-   "principal": "499",
-   "confianza": "alta",
-   "motivo": "Implaser 99: mismo NIF, dirección y email; códigos por tipo de consumo",
-   "nombres": [
-    "IMPLASER 99, S.L.L.",
-    "IMPLASER 99, S.L.L.",
-    "IMPLASER 99, S.L.L.",
-    "IMPLASER 99, S.L.L."
-   ]
-  },
-  {
-   "codigos": [
-    "1792",
-    "1793"
-   ],
-   "principal": "1792",
-   "confianza": "media",
-   "motivo": "POPO IMAGEN: misma razón social, población y CP 50003; dos direcciones del mismo negocio o un traslado",
-   "nombres": [
-    "POPO IMAGEN",
-    "POPO IMAGEN"
-   ]
-  },
-  {
-   "codigos": [
     "570",
     "1367"
    ],
@@ -364,19 +211,6 @@
    "nombres": [
     "ISABEL REPISO GARCIA",
     "LASTIESAS REPISO, JAVIER"
-   ]
-  },
-  {
-   "codigos": [
-    "1713",
-    "1714"
-   ],
-   "principal": "1713",
-   "confianza": "media",
-   "motivo": "Pedro Berbegal Herrero: misma persona en Zaragoza con dos direcciones; sin ventas",
-   "nombres": [
-    "PEDRO BERBEGAL HERRERO",
-    "PEDRO BERBEGAL HERRERO"
    ]
   },
   {
@@ -446,32 +280,6 @@
   },
   {
    "codigos": [
-    "1042",
-    "1935"
-   ],
-   "principal": "1042",
-   "confianza": "alta",
-   "motivo": "Labelgrafic: misma razón, dirección y teléfono",
-   "nombres": [
-    "LABELGRAFIC S.A.",
-    "LABELGRAFIC, SA"
-   ]
-  },
-  {
-   "codigos": [
-    "1074",
-    "2060"
-   ],
-   "principal": "1074",
-   "confianza": "alta",
-   "motivo": "Grafo Serluanpa: mismo NIF y dirección; 2060 sección hoja",
-   "nombres": [
-    "GRAFO SERLUANPA, S.L.",
-    "GRAFO SERLUANPA, S.L."
-   ]
-  },
-  {
-   "codigos": [
     "1115",
     "1117"
    ],
@@ -498,19 +306,6 @@
   },
   {
    "codigos": [
-    "1407",
-    "2171"
-   ],
-   "principal": "1407",
-   "confianza": "alta",
-   "motivo": "Gráfica Trazos: mismo NIF, S.C.→S.L.",
-   "nombres": [
-    "GRAFICA TRAZOS, S.C.",
-    "GRAFICA TRAZOS, S.L."
-   ]
-  },
-  {
-   "codigos": [
     "1193",
     "1431"
    ],
@@ -533,19 +328,6 @@
    "nombres": [
     "JJL AUTOINFORM S.A.L. (CANAL 0)",
     "CANAL CERO, S.L."
-   ]
-  },
-  {
-   "codigos": [
-    "1214",
-    "1287"
-   ],
-   "principal": "1214",
-   "confianza": "alta",
-   "motivo": "PC Box Print Center Pamplona: mismo NIF, teléfono y email",
-   "nombres": [
-    "CENTRO ESPECIALIZADO EN PC GLOBAL",
-    "CENT.ESPEC.PC GLOBAL PC S.L."
    ]
   },
   {
@@ -615,19 +397,6 @@
   },
   {
    "codigos": [
-    "1514",
-    "2140"
-   ],
-   "principal": "1514",
-   "confianza": "alta",
-   "motivo": "Diversa Comunicación Gráfica: mismo NIF; 2140 sección servicio técnico",
-   "nombres": [
-    "DIVERSA COMUNICACION GRAFICA, S.L.",
-    "DIVERSA COMUNICACION GRAFICA, S.L."
-   ]
-  },
-  {
-   "codigos": [
     "1564",
     "1799"
    ],
@@ -637,32 +406,6 @@
    "nombres": [
     "FERNANDO BARRIO FOTOGRAFO",
     "FERNANDO BARRIO"
-   ]
-  },
-  {
-   "codigos": [
-    "1568",
-    "1737"
-   ],
-   "principal": "1568",
-   "confianza": "alta",
-   "motivo": "Samper Orlas: mismo nombre, teléfono y dirección",
-   "nombres": [
-    "SAMPER ORLAS",
-    "SAMPER - ORLAS"
-   ]
-  },
-  {
-   "codigos": [
-    "1569",
-    "1771"
-   ],
-   "principal": "1569",
-   "confianza": "alta",
-   "motivo": "Fotogenia (Fernando Aragüés): mismo teléfono y dirección en Sobrarbe",
-   "nombres": [
-    "FOTOGENIA",
-    "FOTOGENIA FERNANDO ARAGÜES"
    ]
   },
   {
@@ -745,19 +488,6 @@
   },
   {
    "codigos": [
-    "1723",
-    "1724"
-   ],
-   "principal": "1723",
-   "confianza": "media",
-   "motivo": "María Jesús Espeso Jaso: misma persona en Zaragoza con dos direcciones; sin ventas",
-   "nombres": [
-    "MARIA JESUS ESPESO JASO",
-    "MARIA JESUS ESPESO JASO"
-   ]
-  },
-  {
-   "codigos": [
     "1843",
     "2301"
    ],
@@ -784,19 +514,6 @@
   },
   {
    "codigos": [
-    "1920",
-    "2127"
-   ],
-   "principal": "1920",
-   "confianza": "alta",
-   "motivo": "Gráficas Berriainz: mismo NIF, persona y teléfono (alta duplicada)",
-   "nombres": [
-    "VILLANUEVA AOS, PEDRO",
-    "VILLANUEVA AOS, PEDRO"
-   ]
-  },
-  {
-   "codigos": [
     "1923",
     "2607"
    ],
@@ -806,19 +523,6 @@
    "nombres": [
     "GRAFICAS ALZATE SL",
     "GRAFICAS ALZATE NORTE, SLU"
-   ]
-  },
-  {
-   "codigos": [
-    "1948",
-    "1965"
-   ],
-   "principal": "1948",
-   "confianza": "media",
-   "motivo": "Impremta Sol (Lleida): misma razón y calle; 1965 alta antigua sin NIF",
-   "nombres": [
-    "IMPREMTA SOL S.L.",
-    "IMPREMTA SOL"
    ]
   },
   {
@@ -888,32 +592,6 @@
   },
   {
    "codigos": [
-    "2132",
-    "2486"
-   ],
-   "principal": "2132",
-   "confianza": "alta",
-   "motivo": "Ángel Pascual Jaén (1000 Páginas/1000 Globos): mismo NIF, teléfono y email",
-   "nombres": [
-    "ANGEL PASCUAL JAEN",
-    "PASCUAL JAEN, ANGEL"
-   ]
-  },
-  {
-   "codigos": [
-    "2157",
-    "2169"
-   ],
-   "principal": "2157",
-   "confianza": "alta",
-   "motivo": "Maydel Cars Services: misma razón, teléfono, móvil y email (NIF con errata)",
-   "nombres": [
-    "MAYDEL CARS SERVICES S.L.L.",
-    "MAYDEL CARS SERVICES, S.L.L."
-   ]
-  },
-  {
-   "codigos": [
     "2196",
     "2529"
    ],
@@ -923,19 +601,6 @@
    "nombres": [
     "CINCAPRINT",
     "SERIGRAFIAS CINCAPRINT SRLL"
-   ]
-  },
-  {
-   "codigos": [
-    "2231",
-    "2274"
-   ],
-   "principal": "2231",
-   "confianza": "alta",
-   "motivo": "Soro Metalúrgica: misma razón, dirección y teléfono",
-   "nombres": [
-    "SORO METALURGICA SA",
-    "SORO METALURGICA, S.A."
    ]
   },
   {
@@ -1005,19 +670,6 @@
   },
   {
    "codigos": [
-    "2525",
-    "2555"
-   ],
-   "principal": "2525",
-   "confianza": "alta",
-   "motivo": "Rosario Rodríguez Montañés (Camisetas Albahaca): mismo NIF y dirección",
-   "nombres": [
-    "RODRIGUEZ MONTAÑES, ROSARIO",
-    "ROSARIO RODRIGUEZ MONTAÑES"
-   ]
-  },
-  {
-   "codigos": [
     "2573",
     "2850"
    ],
@@ -1040,19 +692,6 @@
    "nombres": [
     "DOSNODOS, S.L.U.",
     "SERRANO SANCHEZ, SANTIAGO"
-   ]
-  },
-  {
-   "codigos": [
-    "2717",
-    "2794"
-   ],
-   "principal": "2794",
-   "confianza": "alta",
-   "motivo": "Villar Seco S.A.: mismo NIF, dirección y teléfono",
-   "nombres": [
-    "VILLAR SECO SA",
-    "VILLAR SECO, S.A."
    ]
   },
   {
@@ -1083,17 +722,393 @@
   },
   {
    "codigos": [
+    "85",
+    "1337",
+    "1338",
+    "1353"
+   ],
+   "principal": "85",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Editorial Luis Vives: mismo NIF, dirección y contacto; códigos por departamento",
+   "nombres": [
+    "EDITORIAL LUIS VIVES"
+   ]
+  },
+  {
+   "codigos": [
+    "122",
+    "801",
+    "802"
+   ],
+   "principal": "122",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Gráficas Alós: mismo NIF, dirección y email; códigos por consumo (planchas/tintas)",
+   "nombres": [
+    "GRAFICAS ALOS, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "499",
+    "820",
+    "821",
+    "822"
+   ],
+   "principal": "499",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Implaser 99: mismo NIF, dirección y email; códigos por tipo de consumo",
+   "nombres": [
+    "IMPLASER 99, S.L.L."
+   ]
+  },
+  {
+   "codigos": [
+    "170",
+    "959"
+   ],
+   "principal": "170",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Gráficas Zar: mismo NIF y dirección; códigos por sección",
+   "nombres": [
+    "GRAFICAS ZAR, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "65",
+    "2139"
+   ],
+   "principal": "65",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Calidad Gráfica: mismo NIF y teléfono; 2139 es la sección servicio técnico/repuestos CTP",
+   "nombres": [
+    "CALIDAD GRAFICA, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "115",
+    "2167"
+   ],
+   "principal": "115",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Gambon S.A.: mismo NIF, dirección y teléfono; 2167 sección maquinaria",
+   "nombres": [
+    "GAMBON, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "346",
+    "2183"
+   ],
+   "principal": "346",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Tipo Línea S.A.: mismo NIF y email; 2183 sección varios",
+   "nombres": [
+    "TIPO LINEA, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "1074",
+    "2060"
+   ],
+   "principal": "1074",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Grafo Serluanpa: mismo NIF y dirección; 2060 sección hoja",
+   "nombres": [
+    "GRAFO SERLUANPA, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1086",
+    "2479"
+   ],
+   "principal": "1086",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Henneo Print: mismo NIF y contacto; 2479 sección plotter",
+   "nombres": [
+    "HENNEO PRINT, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1920",
+    "2127"
+   ],
+   "principal": "1920",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Gráficas Berriainz: mismo NIF, persona y teléfono (alta duplicada)",
+   "nombres": [
+    "VILLANUEVA AOS, PEDRO (GRAFICAS BERRIAINZ)"
+   ]
+  },
+  {
+   "codigos": [
+    "2717",
+    "2794"
+   ],
+   "principal": "2717",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Villar Seco S.A.: mismo NIF, dirección y teléfono",
+   "nombres": [
+    "VILLAR SECO, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "1424",
+    "2765"
+   ],
+   "principal": "1424",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026)",
+   "nombres": [
+    "BANCO SANTANDER, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "325",
+    "2200"
+   ],
+   "principal": "325",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Mismo NIF B50551928, razón SERITRES SERIGRAFIA, dirección, teléfono y email",
+   "nombres": [
+    "SERITRES SERIGRAFIA, S.L.U."
+   ]
+  },
+  {
+   "codigos": [
+    "280",
+    "1496"
+   ],
+   "principal": "280",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Musigraf Joval: mismo NIF, dirección y teléfono",
+   "nombres": [
+    "MUSIGRAF JOVAL, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1407",
+    "2171"
+   ],
+   "principal": "1407",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Mismo NIF; una ficha como S.C. y otra como S.L. · antes: Gráfica Trazos: mismo NIF, S.C.→S.L.",
+   "nombres": [
+    "GRAFICA TRAZOS"
+   ]
+  },
+  {
+   "codigos": [
+    "1214",
+    "1287"
+   ],
+   "principal": "1214",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: PC Box Print Center Pamplona: mismo NIF, teléfono y email",
+   "nombres": [
+    "CENTRO ESPECIALIZADO EN PC GLOBAL, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "2525",
+    "2555"
+   ],
+   "principal": "2525",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Rosario Rodríguez Montañés (Camisetas Albahaca): mismo NIF y dirección",
+   "nombres": [
+    "RODRIGUEZ MONTAÑES, ROSARIO"
+   ]
+  },
+  {
+   "codigos": [
+    "2132",
+    "2486"
+   ],
+   "principal": "2132",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Nombres comerciales distintos: 1000 PAGINAS / 1000 GLOBOS · antes: Ángel Pascual Jaén (1000 Páginas/1000 Globos): mismo NIF, teléfono y email",
+   "nombres": [
+    "PASCUAL JAEN, ANGEL"
+   ]
+  },
+  {
+   "codigos": [
+    "1042",
+    "1935"
+   ],
+   "principal": "1042",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Una ficha sin NIF · antes: Labelgrafic: misma razón, dirección y teléfono",
+   "nombres": [
+    "LABELGRAFIC, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "2231",
+    "2274"
+   ],
+   "principal": "2231",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Una ficha sin NIF · antes: Soro Metalúrgica: misma razón, dirección y teléfono",
+   "nombres": [
+    "SORO METALURGICA, S.A."
+   ]
+  },
+  {
+   "codigos": [
+    "2157",
+    "2169"
+   ],
+   "principal": "2157",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): NIF de la ficha 2157 parece mal escrito · antes: Maydel Cars Services: misma razón, teléfono, móvil y email (NIF con errata)",
+   "nombres": [
+    "MAYDEL CARS SERVICES, S.L.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1948",
+    "1965"
+   ],
+   "principal": "1948",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026) · antes: Impremta Sol (Lleida): misma razón y calle; 1965 alta antigua sin NIF",
+   "nombres": [
+    "IMPREMTA SOL, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1691",
+    "1752",
+    "1797"
+   ],
+   "principal": "1691",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real (1T)",
+   "nombres": [
+    "FOTO SISTEMA"
+   ]
+  },
+  {
+   "codigos": [
+    "1569",
+    "1786",
+    "1771"
+   ],
+   "principal": "1569",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real · antes: Fotogenia (Fernando Aragüés): mismo teléfono y dirección en Sobrarbe",
+   "nombres": [
+    "FOTOGENIA"
+   ]
+  },
+  {
+   "codigos": [
+    "1697",
+    "1820"
+   ],
+   "principal": "1697",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real (1T)",
+   "nombres": [
+    "J.P. SUPERFOTO"
+   ]
+  },
+  {
+   "codigos": [
+    "1568",
+    "1737"
+   ],
+   "principal": "1568",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real · antes: Samper Orlas: mismo nombre, teléfono y dirección",
+   "nombres": [
+    "SAMPER ORLAS"
+   ]
+  },
+  {
+   "codigos": [
+    "1792",
+    "1793"
+   ],
+   "principal": "1792",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real (1T) · antes: POPO IMAGEN: misma razón social, población y CP 50003; dos direcciones del mismo negocio o un traslado",
+   "nombres": [
+    "POPO IMAGEN"
+   ]
+  },
+  {
+   "codigos": [
+    "1713",
+    "1714"
+   ],
+   "principal": "1713",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real (1T) · antes: Pedro Berbegal Herrero: misma persona en Zaragoza con dos direcciones; sin ventas",
+   "nombres": [
+    "PEDRO BERBEGAL HERRERO"
+   ]
+  },
+  {
+   "codigos": [
+    "1723",
+    "1724"
+   ],
+   "principal": "1723",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): Sin NIF real (1T) · antes: María Jesús Espeso Jaso: misma persona en Zaragoza con dos direcciones; sin ventas",
+   "nombres": [
+    "MARIA JESUS ESPESO JASO"
+   ]
+  },
+  {
+   "codigos": [
+    "1027",
+    "321"
+   ],
+   "principal": "1027",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): RASTER = SEYTAM",
+   "nombres": [
+    "RASTER DIGITAL, S.L."
+   ]
+  },
+  {
+   "codigos": [
     "401",
-    "1681",
-    "2046"
+    "1681"
    ],
    "principal": "401",
    "confianza": "confirmada",
-   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): Protec (Protec & Martí) y Adesa Romanos son el mismo cliente que Proin Protec (Proin Pinilla, principal).",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): PROIN = PROTEC MARTI",
    "nombres": [
-    "PROIN PINILLA",
-    "PROTEC & MARTI, S.L.",
-    "ADESA ROMANOS, S.L."
+    "PROIN PINILLA"
+   ]
+  },
+  {
+   "codigos": [
+    "489",
+    "360"
+   ],
+   "principal": "489",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): SISTEMAS DE IMPRESIÓN = ZAFORSA (Zaragozana de Formularios)",
+   "nombres": [
+    "SISTEMAS DE IMPRESION, S.L."
    ]
   },
   {
@@ -1103,23 +1118,34 @@
    ],
    "principal": "740",
    "confianza": "confirmada",
-   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): De Sola es el mismo cliente que Dimaprint (principal).",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): DIMAPRINT = DE SOLA",
    "nombres": [
-    "DIMAPRINT, S.L.",
-    "DE SOLA, S.L."
+    "DIMAPRINT, S.L."
    ]
   },
   {
    "codigos": [
-    "1485",
-    "2344"
+    "2163",
+    "1514",
+    "2140"
    ],
-   "principal": "1485",
+   "principal": "2163",
    "confianza": "confirmada",
-   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): el cliente 2344 (Deporte y Rotulación, Sariñena) es el mismo cliente que Barrieras S.A. (principal).",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): ELEVEN MEDIA = DIVERSA (Diversa tiene además doble código) · antes: Diversa Comunicación Gráfica: mismo NIF; 2140 sección servicio técnico",
    "nombres": [
-    "BARRIERAS, S.A.",
-    "DEPORTE Y ROTULACION SL"
+    "ELEVEN OUTDOOR MEDIA, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "726",
+    "2913"
+   ],
+   "principal": "726",
+   "confianza": "confirmada",
+   "motivo": "Tabla de grupos confirmada por gerencia (dic. 2026): SERIGRAFIA ARAGON = SERIGRAFIA DOSHERMANAS",
+   "nombres": [
+    "SERIGRAFIA ARAGON, S.L."
    ]
   }
  ],
@@ -1620,6 +1646,7 @@
   "2899",
   "2903",
   "2908",
+  "2913",
   "2926",
   "2928",
   "2935"

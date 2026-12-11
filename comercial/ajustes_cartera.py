@@ -39,8 +39,8 @@ SECCIONES = [
      'clientes': [('Cortenfrío', '1147')]},
     {'id': 'D', 'titulo': 'Exceso de visitas: ajustar frecuencia', 'accion': 'actividad',
      'explica': 'Frecuencia calculada con las visitas reales de los últimos 180 días (ver criterio).',
-     'clientes': ['Faex', 'Del Pino', 'Memarca', 'Kryfil', ('Protec', '1681'), 'Grafo', 'Sports Emotion',
-                  'Comercial Edizar', 'Servicios Avvanzados', 'Aluminios y Serigrafías', 'Salcodiser',
+     'clientes': ['Faex', 'Del Pino', 'Memarca', 'Kryfil', ('Protec & Martí', '1681'), 'Grafo', 'Sports Emotion',
+                  'Comercial Edizar', 'Servicios Avanzados de Serigrafía', 'Aluminios y Serigrafías', 'Salcodiser',
                   'Grafic Actual', 'M. Soluciones Creativas Digitales', 'Cuatro Espacios']},
     {'id': 'E', 'titulo': 'Frecuencia intermedia', 'accion': 'intermedia',
      'explica': 'Punto medio en días entre la frecuencia vigente y la calculada con la actividad real.',
@@ -49,9 +49,7 @@ SECCIONES = [
 
 # Equivalencias pedidas (se aplican en grupos_clientes.json como vínculo lógico, sin fusionar registros).
 EQUIVALENCIAS = [
-    {'principal': 'Proin Protec', 'equivalente': 'Protec', 'codigos': ['401', '1681']},
-    {'principal': 'Proin Protec', 'equivalente': 'Adesa Romanos', 'codigos': ['401', '2046']},
-    {'principal': 'Barreras', 'equivalente': 'Cliente con código 2344', 'codigos': ['1485', '2344']},
+    {'principal': 'Proin Pinilla', 'equivalente': 'Protec & Martí', 'codigos': ['401', '1681']},
     {'principal': 'Dimaprint', 'equivalente': 'De Sola', 'codigos': ['740', '69']},
 ]
 
