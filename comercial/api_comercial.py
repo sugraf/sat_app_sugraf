@@ -21,7 +21,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from comercial import actividad, ajustes_cartera, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
+from comercial import actividad, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
 from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales, comprobar_clave,  # noqa: E402
                                 crear_token, normalizar, sesion_actual)
 
@@ -1146,76 +1146,6 @@ def fijar_telefonico(codigo: str, d: Telefonico, s: Sesion = Depends(sesion_actu
             raise HTTPException(status_code=404, detail='Cliente no encontrado.')
         control.marcar_telefonico(codigo, d.telefonico, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'))
         return {'ok': True}
-    except Exception as e:
-        _error(e)
-
-
-# ---------------------------------------------------------------- ajuste de frecuencias por lotes (Master)
-def _solo_master(s):
-    if s.rol != 'master':
-        raise HTTPException(status_code=403, detail='Solo Master puede revisar y aplicar ajustes de frecuencias.')
-
-
-@router.get('/control/ajustes')
-def ver_plan_ajustes(s: Sesion = Depends(sesion_actual)):
-    """Propuesta calculada con los datos actuales. No escribe nada."""
-    try:
-        _solo_master(s)
-        registros = actividad.listar(list(USUARIOS))
-        return ajustes_cartera.plan(registros)
-    except Exception as e:
-        _error(e)
-
-
-class CambioAjuste(BaseModel):
-    codigo: str
-    accion: str          # telefonico | no_visitar | frecuencia
-    dias: int | None = None
-    motivo: str = ''
-
-
-class LoteAjustes(BaseModel):
-    cambios: list[CambioAjuste]
-
-
-@router.post('/control/ajustes/aplicar')
-def aplicar_ajustes(d: LoteAjustes, s: Sesion = Depends(sesion_actual)):
-    try:
-        _solo_master(s)
-        cl = pirineos.clientes()
-        cambios = []
-        for c in d.cambios:
-            if c.codigo not in cl:
-                raise HTTPException(status_code=404, detail=f'Cliente {c.codigo} no encontrado.')
-            if c.accion not in ('telefonico', 'no_visitar', 'frecuencia'):
-                raise HTTPException(status_code=400, detail=f'Acción no válida: {c.accion}')
-            if c.accion == 'frecuencia' and (c.dias is None or c.dias < 0 or c.dias > 730):
-                raise HTTPException(status_code=400, detail=f'Frecuencia no válida para {c.codigo}.')
-            cambios.append(c.model_dump() if hasattr(c, 'model_dump') else c.dict())
-        n = control.aplicar_lote(cambios, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'),
-                                 'Actualización de frecuencias y seguimiento telefónico (dic. 2026)')
-        return {'ok': True, 'aplicados': n}
-    except Exception as e:
-        _error(e)
-
-
-@router.get('/control/copias')
-def ver_copias(s: Sesion = Depends(sesion_actual)):
-    try:
-        _solo_master(s)
-        return {'copias': control.copias()}
-    except Exception as e:
-        _error(e)
-
-
-@router.post('/control/copias/{indice}/restaurar')
-def restaurar_copia(indice: int, s: Sesion = Depends(sesion_actual)):
-    try:
-        _solo_master(s)
-        control.restaurar_copia(indice, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'))
-        return {'ok': True}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         _error(e)
 

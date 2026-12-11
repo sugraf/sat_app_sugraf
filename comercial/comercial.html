@@ -620,11 +620,10 @@ let filtroClientes = 'cartera', RECUPERAR = null, CONTROL = null;   // al entrar
 const FILTROS_CLIENTES = [['cartera', 'Mi cartera'], ['toca', 'Toca visitar'], ['demasiado', 'Visitados de más'], ['recuperar', 'A recuperar'], ['todos', 'Buscar en todos']];
 async function pintarClientes() {
   // Master: «Buscar en todos» delante (es su opción por defecto); comerciales: «Mi cartera» delante.
-  const filtrosCli = YO.rol === 'master' ? [...FILTROS_CLIENTES.filter(f => f[0] === 'todos'), ...FILTROS_CLIENTES.filter(f => f[0] !== 'todos'), ['ajustes', 'Ajustes de frecuencias']] : FILTROS_CLIENTES;
+  const filtrosCli = YO.rol === 'master' ? [...FILTROS_CLIENTES.filter(f => f[0] === 'todos'), ...FILTROS_CLIENTES.filter(f => f[0] !== 'todos')] : FILTROS_CLIENTES;
   document.getElementById('cli-filtros').innerHTML = filtrosCli.map(([k, t]) =>
     `<button class="chip ${filtroClientes === k ? 'on' : ''}" onclick="filtroClientes='${k}'; pintarClientes()">${YO.rol === 'master' && k === 'cartera' ? 'Carteras' : t}</button>`).join('');
   if (filtroClientes === 'recuperar') return pintarRecuperar();
-  if (filtroClientes === 'ajustes') return pintarAjustes();
   if (filtroClientes === 'todos') {
     if (!CLIENTES) { document.getElementById('cli-lista').innerHTML = '<div class="empty">Cargando clientes...</div>'; await cargarClientes(); }
     const lista = filtrarClientes(document.getElementById('cli-q').value, false), max = 60;
@@ -659,74 +658,6 @@ async function pintarControl() {
     : `<div class="empty">${textos[filtroClientes] || 'Sin resultados.'}</div>`);
 }
 function abrirFicha(codigo){ location.hash = 'ficha/' + encodeURIComponent(codigo); }
-
-// ---- Ajustes de frecuencias por lotes (solo Master). Calcula con los datos reales y no guarda nada hasta «Aplicar».
-let AJUSTES = null;
-const ESTADO_VISITA_TXT = {toca: 'Toca visitar', pronto: 'Pronto', demasiado: 'De más', ok: 'Al día', no_visitar: 'No visitar'};
-const ESTADO_VISITA_BADGE = {toca: 'bad', pronto: '', demasiado: 'warn', ok: 'ok', no_visitar: ''};
-function badgeVisita(e) { return `<span class="badge ${ESTADO_VISITA_BADGE[e] || ''}">${ESTADO_VISITA_TXT[e] || esc(e)}</span>`; }
-async function pintarAjustes(recargar) {
-  const cont = document.getElementById('cli-lista');
-  if (!AJUSTES || recargar) {
-    cont.innerHTML = '<div class="empty">Calculando con los datos actuales...</div>';
-    try { AJUSTES = await api('/control/ajustes'); AJUSTES.sel = {}; AJUSTES.marca = {}; }
-    catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
-    AJUSTES.secciones.forEach(sec => sec.filas.forEach((f, i) => {
-      const k = sec.id + i; AJUSTES.sel[k] = f.codigo || (f.candidatos[0] || {}).codigo || '';
-      const p = f.propuestas[AJUSTES.sel[k]];
-      AJUSTES.marca[k] = !!(f.codigo && p && p.aplicable && p.cambio);
-    }));
-  }
-  const fila = (sec, f, i) => {
-    const k = sec.id + i, cod = AJUSTES.sel[k], p = f.propuestas[cod];
-    const elegir = f.candidatos.length > 1
-      ? `<select style="margin-top:6px;" onchange="AJUSTES.sel['${k}']=this.value; AJUSTES.marca['${k}']=false; pintarAjustes()">${f.candidatos.map(c =>
-          `<option value="${esc(c.codigo)}" ${c.codigo === cod ? 'selected' : ''}>${esc(c.codigo)} · ${esc(c.nombre)} (${esc(c.poblacion)}${c.comercial ? ', ' + esc(c.comercial) : ''})</option>`).join('')}</select>
-         <div class="t-small" style="color:#fde68a;">Varios clientes con ese nombre: elige el correcto.</div>`
-      : f.candidatos.length ? `<div class="t-small">${esc(cod)} · ${esc(f.candidatos[0].nombre)} · ${esc(f.candidatos[0].poblacion)}${f.candidatos[0].codigos.length > 1 ? ' · códigos ' + esc(f.candidatos[0].codigos.join(', ')) : ''}</div>`
-      : '<div class="t-small" style="color:#fca5a5;">No se encuentra en Pirineos con ese nombre.</div>';
-    const cambio = p && p.nuevo
-      ? `<div class="t-small">Ahora: ${esc(p.actual.frecuencia)}${p.actual.telefonico ? ' · telefónico' : ''} ${badgeVisita(p.actual.estado)} · ${p.actual.visitas_90d} visitas/90 d</div>
-         <div class="t-small">Queda: <b>${esc(p.nuevo.frecuencia)}</b>${p.nuevo.telefonico ? ' · telefónico' : ''} ${badgeVisita(p.nuevo.estado)}</div>`
-      : p ? `<div class="t-small">Ahora: ${esc(p.actual.frecuencia)} ${badgeVisita(p.actual.estado)}</div>` : '';
-    return `<div class="card" style="margin-bottom:8px;">
-      <label class="row" style="gap:8px; margin:0; text-transform:none; letter-spacing:0; align-items:flex-start;">
-        <input type="checkbox" style="width:auto; margin-top:3px;" ${AJUSTES.marca[k] ? 'checked' : ''} ${p && p.cambio ? '' : 'disabled'} onchange="AJUSTES.marca['${k}']=this.checked">
-        <span class="t-strong">${esc(f.buscado)}</span></label>
-      ${elegir}${cambio}${p && p.explica ? `<div class="t-small" style="color:var(--accent); margin-top:3px;">${esc(p.explica)}</div>` : ''}</div>`;
-  };
-  const eqs = AJUSTES.equivalencias.map(e => `<div class="card" style="margin-bottom:8px;"><span class="t-strong">${esc(e.principal)} = ${esc(e.equivalente)}</span>
-      <div class="t-small">Grupo actual: ${e.grupo.map(c => esc(c) + (e.nombres[c] ? ' ' + esc(e.nombres[c]) : '')).join(' · ')} (principal ${esc(e.principal_actual)})</div>
-      ${e.candidatos_principal.length ? `<div class="t-small">«${esc(e.principal)}» en Pirineos: ${e.candidatos_principal.map(c => esc(c.codigo) + ' ' + esc(c.nombre)).join(' · ')}</div>` : `<div class="t-small" style="color:#fde68a;">«${esc(e.principal)}» no aparece con ese nombre en Pirineos.</div>`}</div>`).join('');
-  const n = Object.values(AJUSTES.marca).filter(Boolean).length;
-  cont.innerHTML = `<div class="aviso info">${esc(AJUSTES.criterio)}</div>
-    <div class="row wrap" style="gap:6px; margin-bottom:10px;"><button class="btn btn-primary btn-sm" onclick="aplicarAjustes()">Aplicar los marcados</button>
-      <button class="btn btn-ghost btn-sm" onclick="pintarAjustes(true)">Recalcular</button><button class="btn btn-ghost btn-sm" onclick="deshacerAjustes()">Deshacer un ajuste</button></div>
-    <h3>Equivalencias (mismo cliente)</h3>${eqs}` +
-    AJUSTES.secciones.map(sec => `<h3>${esc(sec.id)}. ${esc(sec.titulo)}</h3><div class="t-small" style="margin-bottom:6px;">${esc(sec.explica)}</div>` +
-      sec.filas.map((f, i) => fila(sec, f, i)).join('')).join('');
-}
-async function aplicarAjustes() {
-  const cambios = [];
-  AJUSTES.secciones.forEach(sec => sec.filas.forEach((f, i) => {
-    const k = sec.id + i, p = f.propuestas[AJUSTES.sel[k]];
-    if (AJUSTES.marca[k] && p && p.cambio) cambios.push({codigo: AJUSTES.sel[k], ...p.cambio});
-  }));
-  if (!cambios.length) return appAlert('No hay ningún cliente marcado.');
-  if (!(await appConfirm(`Se van a guardar ${cambios.length} cambios. Antes se hace una copia de todas las frecuencias para poder deshacerlo. Las visitas y llamadas registradas no se tocan. ¿Aplicar?`, {okText: 'Aplicar'}))) return;
-  const r = await conCarga(() => api('/control/ajustes/aplicar', {method: 'POST', body: JSON.stringify({cambios})}));
-  if (r) { await appAlert(`Guardados ${r.aplicados} cambios.`); CONTROL = null; CLIENTES = null; clientesCargando = null; pintarAjustes(true); }
-}
-async function deshacerAjustes() {
-  const d = await conCarga(() => api('/control/copias'));
-  if (!d) return;
-  if (!d.copias.length) return appAlert('Todavía no hay copias guardadas.');
-  const ops = d.copias.map(c => `${c.indice}: ${c.fecha} · ${c.por} · ${c.motivo}`).reverse();
-  const r = await pedirTexto('¿A qué copia quieres volver? Se restauran las frecuencias, marcas de telefónico y «no visitar» tal y como estaban en ese momento.', {opciones: ops, sinTexto: true});
-  if (!r) return;
-  const ok = await conCarga(() => api(`/control/copias/${parseInt(r.opcion, 10)}/restaurar`, {method: 'POST'}));
-  if (ok) { await appAlert('Copia restaurada.'); CONTROL = null; CLIENTES = null; clientesCargando = null; pintarAjustes(true); }
-}
 
 async function pintarRecuperar() {
   const cont = document.getElementById('cli-lista');

@@ -156,7 +156,7 @@ def plan(registros, hoy=None):
     from comercial import actividad
     cl = pirineos.clientes()
     compras = control.compras_12_meses()
-    cad = control.cadencias()
+    cad = control.cadencias(refrescar=True)  # siempre lo último guardado en Drive
     regs = [r for r in registros if r['ESTADO'] == actividad.REGISTRADA]
     visitas = control.fechas_por_cliente([r for r in regs if r['TIPO'] == 'VISITA'])
     llamadas = control.fechas_por_cliente([r for r in regs if r['TIPO'] == 'LLAMADA'])
@@ -180,7 +180,10 @@ def plan(registros, hoy=None):
                 f = fechas_de(cand['codigo'])
                 actual = _estado(c, f, compras, cad, inicio, hoy)
                 dias_vig, origen, _, e0 = control.frecuencia_vigente(c, compras, cad)
-                base = {k: v for k, v in e0.items() if k not in ('dias', 'no_visitar', 'motivo', 'por', 'fecha')}
+                if sec['accion'] == 'intermedia' and e0.get('dias_antes_ajuste') is not None:
+                    # Ya se aplicó el punto medio: se calcula desde la frecuencia que tenía antes, no desde la nueva.
+                    dias_vig, origen = int(e0['dias_antes_ajuste']), 'la que tenía antes del ajuste'
+                base = {k: v for k, v in e0.items() if k not in ('dias', 'no_visitar', 'motivo', 'por', 'fecha', 'dias_antes_ajuste')}
                 prop = {'actual': {k: actual[k] for k in ('frecuencia', 'frecuencia_dias', 'frecuencia_origen', 'estado',
                                                          'texto', 'visitas_90d', 'llamadas_90d', 'ultima_visita',
                                                          'telefonico', 'no_visitar')},
@@ -218,9 +221,20 @@ def plan(registros, hoy=None):
                     else:
                         prop['cambio'] = {'accion': 'frecuencia', 'dias': dias_nuevo}
                         nueva = {**base, 'dias': dias_nuevo}
+                        if sec['accion'] == 'intermedia':
+                            prop['cambio']['dias_antes'] = dias_vig
+                            nueva['dias_antes_ajuste'] = dias_vig
                 if nueva is not None:
                     res = _estado(c, f, compras, _simular(cad, cand['codigo'], nueva), inicio, hoy)
                     prop['nuevo'] = {k: res[k] for k in ('frecuencia', 'frecuencia_dias', 'estado', 'texto', 'telefonico')}
+                    # Ya aplicado: lo guardado coincide con lo propuesto.
+                    a = prop['actual']
+                    prop['ya_aplicado'] = {
+                        'telefonico': a['telefonico'],
+                        'no_visitar': a['no_visitar'],
+                        'frecuencia': (not a['no_visitar'] and actual['fijada']
+                                       and a['frecuencia_dias'] == (prop['cambio'] or {}).get('dias')),
+                    }.get((prop['cambio'] or {}).get('accion'), False)
                 fila['propuestas'][cand['codigo']] = prop
             fila['codigo'] = cands[0]['codigo'] if len(cands) == 1 else ''
             filas.append(fila)

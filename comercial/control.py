@@ -57,17 +57,33 @@ def nombre_frecuencia(dias):
     return f'Cada {dias} días' if dias else 'Sin frecuencia'
 
 
+CACHE_SEGUNDOS = 15  # la app corre en varias instancias: si una guarda, las demás lo ven en unos segundos
+
+
 def cadencias(refrescar=False):
     import time
-    if refrescar or _cache['datos'] is None or time.time() - _cache['leido'] > 120:
+    if refrescar or _cache['datos'] is None or time.time() - _cache['leido'] > CACHE_SEGUNDOS:
         _, datos = almacen.leer_json_propio(FICHERO, {})
         _cache.update(datos=datos or {}, leido=time.time())
     return _cache['datos']
 
 
+def _leer_para_escribir():
+    """Lectura estricta antes de guardar: si el fichero existe pero no se puede leer, error
+    (nunca se escribe encima un fichero vacío y se pierden las frecuencias)."""
+    import json
+    meta = almacen.buscar_propio(FICHERO)
+    if meta is None:
+        return None, {}
+    datos = json.loads(almacen.descargar(meta).decode('utf-8') or '{}')
+    if not isinstance(datos, dict):
+        raise RuntimeError(f'{FICHERO} no tiene el formato esperado.')
+    return meta, datos
+
+
 MAX_HISTORIAL = 3000
 MAX_COPIAS = 5
-_CAMPOS_FRECUENCIA = ('dias', 'no_visitar', 'motivo', 'por', 'fecha')
+_CAMPOS_FRECUENCIA = ('dias', 'no_visitar', 'motivo', 'por', 'fecha', 'dias_antes_ajuste')
 
 
 def entrada(cad, codigo):
@@ -97,8 +113,7 @@ def _cambiar(codigo, funcion, usuario, momento, accion):
     """Lee Cadencias.json, aplica funcion(entrada_actual) -> entrada_nueva (dict, vacío = quitar),
     anota el cambio en _historial y guarda."""
     with _lock:
-        meta, datos = almacen.leer_json_propio(FICHERO, {})
-        datos = datos or {}
+        meta, datos = _leer_para_escribir()
         clave = _clave_guardada(datos, codigo)
         antes = dict(datos.get(clave) or {})
         nueva = {k: v for k, v in (funcion(dict(antes)) or {}).items() if v not in (None, '') or k == 'dias'}
@@ -158,11 +173,11 @@ def aplicar_lote(cambios, usuario, momento, motivo_lote):
     """Ajuste masivo (pantalla de Master). cambios: [{'codigo', 'accion', 'dias'?, 'motivo'?}] con accion en
     'telefonico' | 'no_visitar' | 'frecuencia'. Antes de escribir guarda una copia completa en '_copias'."""
     with _lock:
-        meta, datos = almacen.leer_json_propio(FICHERO, {})
-        datos = datos or {}
+        meta, datos = _leer_para_escribir()
         copia = {k: v for k, v in datos.items() if not k.startswith('_')}
         copias = datos.setdefault('_copias', [])
         copias.append({'fecha': momento, 'por': usuario, 'motivo': motivo_lote, 'datos': copia})
+        esperado = {}
         del copias[:-MAX_COPIAS]
         for c in cambios:
             clave = _clave_guardada(datos, c['codigo'])
@@ -177,17 +192,25 @@ def aplicar_lote(cambios, usuario, momento, motivo_lote):
             elif c['accion'] == 'frecuencia':
                 e = _sin_frecuencia(e)
                 e.update({'dias': int(c['dias']), 'por': usuario, 'fecha': momento})
+                if c.get('dias_antes') is not None:  # frecuencia intermedia: de qué frecuencia se partió
+                    e['dias_antes_ajuste'] = int(c['dias_antes'])
             else:
                 continue
             datos[clave] = e
             _anotar(datos, clave, 'lote: ' + c['accion'], antes, e, usuario, momento)
+            esperado[clave] = e
         almacen.guardar_json_propio(FICHERO, datos, meta)
-        _cache.update(datos=datos, leido=0.0)
-    return len(cambios)
+        # Comprobación: se vuelve a leer de Drive y se mira que cada cambio está guardado.
+        _, leidos = _leer_para_escribir()
+        _cache.update(datos=leidos, leido=__import__('time').time())
+    fallan = [k for k, v in esperado.items() if leidos.get(k) != v]
+    if fallan:
+        raise RuntimeError(f'Se ha intentado guardar, pero al volver a leer {FICHERO} no están los cambios de: {", ".join(fallan)}.')
+    return sorted(esperado)
 
 
 def copias():
-    _, datos = almacen.leer_json_propio(FICHERO, {})
+    _, datos = _leer_para_escribir()
     return [{'indice': i, 'fecha': c.get('fecha'), 'por': c.get('por'), 'motivo': c.get('motivo')}
             for i, c in enumerate((datos or {}).get('_copias', []))]
 
@@ -195,8 +218,7 @@ def copias():
 def restaurar_copia(indice, usuario, momento):
     """Vuelve a los datos de una copia (deshace un ajuste masivo). Conserva historial y copias."""
     with _lock:
-        meta, datos = almacen.leer_json_propio(FICHERO, {})
-        datos = datos or {}
+        meta, datos = _leer_para_escribir()
         lista = datos.get('_copias', [])
         if not (0 <= indice < len(lista)):
             raise ValueError('Esa copia no existe.')
