@@ -881,6 +881,20 @@ def _es_mio(s, c):
     return bool(s.pirineos) and c['comercial_norm'] == normalizar(s.pirineos)
 
 
+# Opción «Otros» del selector de comercial (solo quien ve a todos): clientes que no son de ningún
+# comercial de la app (sin comercial en Pirineos o de comerciales antiguos).
+OTROS = 'Otros'
+
+
+def es_otros(comercial):
+    return normalizar(comercial or '') == normalizar(OTROS)
+
+
+def comerciales_app_norm():
+    """Nombres de Pirineos (normalizados) de los comerciales que usan la app."""
+    return {normalizar(u['pirineos']) for u in USUARIOS.values() if u['rol'] == 'comercial' and u['pirineos']}
+
+
 def _filtro_cartera(s, comercial=''):
     """Función que dice si un cliente entra en la cartera que se está mirando."""
     cl = pirineos.clientes()
@@ -888,6 +902,9 @@ def _filtro_cartera(s, comercial=''):
         return lambda c: any(pred(cl[h]) for h in pirineos.codigos_hermanos(c['codigo']) if h in cl)
     if not s.puede('ver_todos'):
         return del_grupo(lambda c: _es_mio(s, c))
+    if es_otros(comercial):
+        propios = comerciales_app_norm()
+        return lambda c: not any(cl[h]['comercial_norm'] in propios for h in pirineos.codigos_hermanos(c['codigo']) if h in cl)
     if comercial:
         clave = clave_por_nombre(comercial)
         objetivo = normalizar(USUARIOS[clave]['pirineos']) if clave else ''
@@ -990,7 +1007,7 @@ def candidatos_ruta(s, origen, radio_km=30, comercial='', solo_cartera=True):
     hoy = actividad.ahora().strftime('%Y-%m-%d')
     perfiles = analisis.perfiles_todos()
     en_cartera = _filtro_cartera(s, comercial) if solo_cartera else (lambda c: True)
-    registros = actividad.listar(_claves_visibles(s, comercial if s.puede('ver_todos') else ''))
+    registros = actividad.listar(_claves_visibles(s, comercial if s.puede('ver_todos') and not es_otros(comercial) else ''))
     por_cliente = {}
     for r in registros:
         if r['COD_CLIENTE'] and r['ESTADO'] == actividad.REGISTRADA:
@@ -1073,7 +1090,13 @@ def control_visitas(s, comercial=''):
     registros = actividad.listar(list(USUARIOS))
     visitas = [r for r in registros if r['TIPO'] == 'VISITA' and r['ESTADO'] == actividad.REGISTRADA]
     llamadas = [r for r in registros if r['TIPO'] == 'LLAMADA' and r['ESTADO'] == actividad.REGISTRADA]
-    if s.rol == 'master' and not comercial:
+    resultado = []
+    if s.puede('ver_todos') and es_otros(comercial):
+        # Sin dueño en la app: cuentan desde la primera visita registrada por cualquiera.
+        resultado = [{**x, 'usuario': x['comercial'] or 'Sin comercial'}
+                     for x in control.control_cartera('', visitas, inicio_de(visitas), llamadas=llamadas, excluir=comerciales_app_norm())]
+        usuarios = []
+    elif s.rol == 'master' and not comercial:
         usuarios = [k for k, u in USUARIOS.items() if u['rol'] == 'comercial']
     elif s.puede('ver_todos'):
         k = clave_por_nombre(comercial)
@@ -1082,7 +1105,6 @@ def control_visitas(s, comercial=''):
         usuarios = [k]
     else:
         usuarios = [s.clave]
-    resultado = []
     for k in usuarios:
         u = USUARIOS[k]
         propias = [r for r in visitas if r['COMERCIAL'] == u['nombre']]

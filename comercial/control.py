@@ -321,10 +321,13 @@ def fechas_por_cliente(registros):
     return res
 
 
-def control_cartera(nombre_pirineos_comercial, visitas, inicio_uso=None, hoy=None, llamadas=None):
+def control_cartera(nombre_pirineos_comercial, visitas, inicio_uso=None, hoy=None, llamadas=None, excluir=None):
     """Situación de todos los clientes de la cartera de un comercial.
     visitas / llamadas: registros cerrados (de cualquiera) · inicio_uso: primera visita del comercial.
-    Las llamadas solo cuentan en los clientes de seguimiento telefónico."""
+    Las llamadas solo cuentan en los clientes de seguimiento telefónico.
+    excluir: si se da (conjunto de nombres de Pirineos normalizados), en vez de la cartera de un
+    comercial se devuelven los clientes que NO son de ninguno de esos («Otros»: sin comercial o
+    de comerciales antiguos)."""
     hoy = hoy or date.today()
     inicio_uso = inicio_uso or hoy
     objetivo = normalizar(nombre_pirineos_comercial)
@@ -337,7 +340,8 @@ def control_cartera(nombre_pirineos_comercial, visitas, inicio_uso=None, hoy=Non
     cl = pirineos.clientes()
     lista, vistos = [], set()
     for c in cl.values():
-        if c['comercial_norm'] != objetivo or c['grupo'].upper() == 'PROVEEDORES':
+        fuera = (c['comercial_norm'] in excluir) if excluir is not None else (c['comercial_norm'] != objetivo)
+        if fuera or c['grupo'].upper() == 'PROVEEDORES':
             continue
         pr = pirineos.principal(c['codigo'])
         if pr in vistos:

@@ -267,7 +267,7 @@
   <div class="container view" id="view-clientes">
     <div class="row between" style="margin:8px 0 12px;">
       <h2>Clientes</h2>
-      <select id="cli-comercial" class="solo-todos" style="width:auto; max-width:48%;" onchange="CONTROL=null; RECUPERAR=null; pintarClientes()"></select>
+      <select id="cli-comercial" class="solo-todos con-otros" style="width:auto; max-width:48%;" onchange="CONTROL=null; RECUPERAR=null; pintarClientes()"></select>
     </div>
     <div class="buscador">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -364,7 +364,7 @@
   <div class="container view" id="view-ruta">
     <div class="row between" style="margin:8px 0 12px;">
       <h2>Ruta</h2>
-      <select id="ruta-comercial" class="solo-todos" style="width:auto; max-width:48%;" onchange="cargarRuta()"></select>
+      <select id="ruta-comercial" class="solo-todos con-otros" style="width:auto; max-width:48%;" onchange="cargarRuta()"></select>
     </div>
     <div id="ruta-geo"></div>
     <label style="margin-top:0;">Salir desde</label>
@@ -2996,6 +2996,8 @@ async function compartirDocumento() {
   if (YO.permisos.ver_todos) {
     const opts = '<option value="">Todos</option>' + YO.comerciales.map(c => `<option value="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('');
     document.querySelectorAll('.solo-todos').forEach(s => s.innerHTML = opts);
+    // «Otros»: clientes sin comercial o de comerciales que ya no están (solo en las pantallas de clientes).
+    document.querySelectorAll('.con-otros').forEach(s => s.insertAdjacentHTML('beforeend', '<option value="Otros">Otros (sin asignar)</option>'));
   } else document.querySelectorAll('.solo-todos').forEach(s => s.style.display = 'none');
   document.querySelectorAll('.solo-master').forEach(el => el.style.display = YO.rol === 'master' ? '' : 'none');
   pintarLeyenda(); pintarClientePrecios(); pintarTiposAgenda();
