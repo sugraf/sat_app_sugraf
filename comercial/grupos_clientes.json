@@ -1080,6 +1080,47 @@
     "RAFEL AMAT , CARLOS",
     "CRA FILMS ENCAPSULACION LAMINACION S.L."
    ]
+  },
+  {
+   "codigos": [
+    "401",
+    "1681",
+    "2046"
+   ],
+   "principal": "401",
+   "confianza": "confirmada",
+   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): Protec (Protec & Martí) y Adesa Romanos son el mismo cliente que Proin Protec (Proin Pinilla, principal).",
+   "nombres": [
+    "PROIN PINILLA",
+    "PROTEC & MARTI, S.L.",
+    "ADESA ROMANOS, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "740",
+    "69"
+   ],
+   "principal": "740",
+   "confianza": "confirmada",
+   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): De Sola es el mismo cliente que Dimaprint (principal).",
+   "nombres": [
+    "DIMAPRINT, S.L.",
+    "DE SOLA, S.L."
+   ]
+  },
+  {
+   "codigos": [
+    "1485",
+    "2344"
+   ],
+   "principal": "1485",
+   "confianza": "confirmada",
+   "motivo": "Equivalencia comercial indicada por gerencia (dic. 2026): el cliente 2344 (Deporte y Rotulación, Sariñena) es el mismo cliente que Barrieras S.A. (principal).",
+   "nombres": [
+    "BARRIERAS, S.A.",
+    "DEPORTE Y ROTULACION SL"
+   ]
   }
  ],
  "revisados": [
@@ -1089,6 +1130,7 @@
   "54",
   "65",
   "67",
+  "69",
   "81",
   "85",
   "93",
@@ -1149,6 +1191,7 @@
   "711",
   "726",
   "738",
+  "740",
   "743",
   "768",
   "801",
@@ -1419,6 +1462,7 @@
   "2024",
   "2040",
   "2045",
+  "2046",
   "2049",
   "2055",
   "2057",

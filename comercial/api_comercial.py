@@ -21,7 +21,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from comercial import actividad, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
+from comercial import actividad, ajustes_cartera, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
 from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales, comprobar_clave,  # noqa: E402
                                 crear_token, normalizar, sesion_actual)
 
@@ -673,7 +673,7 @@ def listar_clientes(s: Sesion = Depends(sesion_actual)):
                 'mio': bool(mio) and any(cl[h]['comercial_norm'] == mio for h in pirineos.codigos_hermanos(c['codigo']) if h in cl),
                 'otros_codigos': [h for h in pirineos.codigos_hermanos(c['codigo']) if h != c['codigo']],
                 'alertas': alertas.get(pirineos.principal(c['codigo'])),
-                'no_visitar': bool((cad.get(pirineos.principal(c['codigo'])) or {}).get('no_visitar')),
+                'no_visitar': bool(control.entrada(cad, c['codigo']).get('no_visitar')),
                 'ultima_compra': perfiles.get(c['codigo'], {}).get('ultima', ''),
                 'estado': perfiles.get(c['codigo'], {}).get('estado', 'sin_compras'),
                 'ubicado': geo.coordenadas_cliente(c) is not None,
@@ -748,12 +748,16 @@ def ficha_cliente(codigo: str, s: Sesion = Depends(sesion_actual)):
                         and r['SEGUIMIENTO_HECHO'] != 'SI']
         ultimo = next((r for r in reversed(propios) if r['ESTADO'] == actividad.REGISTRADA and r['TIPO'] != 'PRECIO'), None)
         # Control de visitas de este cliente (visitas cerradas de cualquier comercial).
-        todas = [r for r in actividad.listar(list(USUARIOS)) if r['TIPO'] == 'VISITA' and r['ESTADO'] == actividad.REGISTRADA]
+        todos_regs = actividad.listar(list(USUARIOS))
+        todas = [r for r in todos_regs if r['TIPO'] == 'VISITA' and r['ESTADO'] == actividad.REGISTRADA]
         del_cliente = [r['FECHA'] for r in todas if r['COD_CLIENTE'] in mismos]
+        llamadas_cliente = [r['FECHA'] for r in todos_regs if r['TIPO'] == 'LLAMADA' and r['ESTADO'] == actividad.REGISTRADA
+                            and r['COD_CLIENTE'] in mismos]
         cl = pirineos.clientes()
         comerciales_cli = {cl[h]['comercial_norm'] for h in mismos if h in cl}
         de_su_comercial = [r for r in todas if normalizar(USUARIOS.get(clave_por_nombre(r['COMERCIAL']) or '', {}).get('pirineos', '')) in comerciales_cli]
-        estado_visitas = control.estado_cliente(c, del_cliente, control.compras_12_meses(), control.cadencias(), inicio_de(de_su_comercial) or date.today())
+        estado_visitas = control.estado_cliente(c, del_cliente, control.compras_12_meses(), control.cadencias(), inicio_de(de_su_comercial) or date.today(),
+                                               llamadas_cliente=llamadas_cliente)
         return {
             'cliente': datos,
             'otros_codigos': [{'codigo': h, 'nombre': cl[h]['nombre'], 'nombre_comercial': cl[h]['nombre_comercial'], 'comercial': cl[h]['comercial']}
@@ -1066,7 +1070,9 @@ def ruta_candidatos(lat: float | None = None, lon: float | None = None, cliente:
 # ---------------------------------------------------------------- control de visitas
 def control_visitas(s, comercial=''):
     """Clientes de la cartera con su frecuencia de visita y si toca visitarlos o se visitan de más."""
-    visitas = [r for r in actividad.listar(list(USUARIOS)) if r['TIPO'] == 'VISITA' and r['ESTADO'] == actividad.REGISTRADA]
+    registros = actividad.listar(list(USUARIOS))
+    visitas = [r for r in registros if r['TIPO'] == 'VISITA' and r['ESTADO'] == actividad.REGISTRADA]
+    llamadas = [r for r in registros if r['TIPO'] == 'LLAMADA' and r['ESTADO'] == actividad.REGISTRADA]
     if s.rol == 'master' and not comercial:
         usuarios = [k for k, u in USUARIOS.items() if u['rol'] == 'comercial']
     elif s.puede('ver_todos'):
@@ -1080,12 +1086,12 @@ def control_visitas(s, comercial=''):
     for k in usuarios:
         u = USUARIOS[k]
         propias = [r for r in visitas if r['COMERCIAL'] == u['nombre']]
-        resultado += [{**x, 'usuario': u['nombre']} for x in control.control_cartera(u['pirineos'], visitas, inicio_de(propias))]
+        resultado += [{**x, 'usuario': u['nombre']} for x in control.control_cartera(u['pirineos'], visitas, inicio_de(propias), llamadas=llamadas)]
     orden = {'toca': 0, 'demasiado': 1, 'pronto': 2, 'ok': 3, 'no_visitar': 4}
     alertas = alertas_por_cliente()
     for x in resultado:
         x['alertas'] = alertas.get(x['codigo'])
-    resultado.sort(key=lambda x: (orden[x['estado']], -(x['dias_sin_visita'] or 0), -x['compras_12m']))
+    resultado.sort(key=lambda x: (orden[x['estado']], -(x['dias_sin_contacto'] or 0), -x['compras_12m']))
     return resultado
 
 
@@ -1102,7 +1108,8 @@ def ver_control(comercial: str = '', s: Sesion = Depends(sesion_actual)):
         return {'clientes': control_visitas(s, comercial), 'frecuencias': control.OPCIONES_FRECUENCIA,
                 'criterio': ('Frecuencia propuesta según lo que compra al año (15.000 € o más: mensual; 5.000-15.000: bimestral; '
                              '1.000-5.000: trimestral; menos: semestral; sin compras: no se exige). Master puede fijarla en la ficha. '
-                             '«Visitado de más»: más del doble de las visitas previstas en 90 días, o 3+ visitas a un cliente que no compra.')}
+                             '«Visitado de más»: más del doble de las visitas previstas en 90 días, o 3+ visitas a un cliente que no compra. '
+                             'En los clientes de seguimiento telefónico cuentan visitas y llamadas.')}
     except Exception as e:
         _error(e)
 
@@ -1121,6 +1128,94 @@ def fijar_frecuencia(codigo: str, f: Frecuencia, s: Sesion = Depends(sesion_actu
         codigo = pirineos.principal(codigo)  # la frecuencia es del cliente, no de cada código
         control.fijar_cadencia(codigo, f.dias, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'))
         return {'ok': True}
+    except Exception as e:
+        _error(e)
+
+
+class Telefonico(BaseModel):
+    telefonico: bool
+
+
+@router.put('/telefonico/{codigo}')
+def fijar_telefonico(codigo: str, d: Telefonico, s: Sesion = Depends(sesion_actual)):
+    """Seguimiento telefónico: la frecuencia se cumple con visitas o llamadas. No cambia la frecuencia."""
+    try:
+        if s.rol != 'master':
+            raise HTTPException(status_code=403, detail='Solo Master puede cambiar el tipo de seguimiento.')
+        if not pirineos.clientes().get(codigo):
+            raise HTTPException(status_code=404, detail='Cliente no encontrado.')
+        control.marcar_telefonico(codigo, d.telefonico, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'))
+        return {'ok': True}
+    except Exception as e:
+        _error(e)
+
+
+# ---------------------------------------------------------------- ajuste de frecuencias por lotes (Master)
+def _solo_master(s):
+    if s.rol != 'master':
+        raise HTTPException(status_code=403, detail='Solo Master puede revisar y aplicar ajustes de frecuencias.')
+
+
+@router.get('/control/ajustes')
+def ver_plan_ajustes(s: Sesion = Depends(sesion_actual)):
+    """Propuesta calculada con los datos actuales. No escribe nada."""
+    try:
+        _solo_master(s)
+        registros = actividad.listar(list(USUARIOS))
+        return ajustes_cartera.plan(registros)
+    except Exception as e:
+        _error(e)
+
+
+class CambioAjuste(BaseModel):
+    codigo: str
+    accion: str          # telefonico | no_visitar | frecuencia
+    dias: int | None = None
+    motivo: str = ''
+
+
+class LoteAjustes(BaseModel):
+    cambios: list[CambioAjuste]
+
+
+@router.post('/control/ajustes/aplicar')
+def aplicar_ajustes(d: LoteAjustes, s: Sesion = Depends(sesion_actual)):
+    try:
+        _solo_master(s)
+        cl = pirineos.clientes()
+        cambios = []
+        for c in d.cambios:
+            if c.codigo not in cl:
+                raise HTTPException(status_code=404, detail=f'Cliente {c.codigo} no encontrado.')
+            if c.accion not in ('telefonico', 'no_visitar', 'frecuencia'):
+                raise HTTPException(status_code=400, detail=f'Acción no válida: {c.accion}')
+            if c.accion == 'frecuencia' and (c.dias is None or c.dias < 0 or c.dias > 730):
+                raise HTTPException(status_code=400, detail=f'Frecuencia no válida para {c.codigo}.')
+            cambios.append(c.model_dump() if hasattr(c, 'model_dump') else c.dict())
+        n = control.aplicar_lote(cambios, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'),
+                                 'Actualización de frecuencias y seguimiento telefónico (dic. 2026)')
+        return {'ok': True, 'aplicados': n}
+    except Exception as e:
+        _error(e)
+
+
+@router.get('/control/copias')
+def ver_copias(s: Sesion = Depends(sesion_actual)):
+    try:
+        _solo_master(s)
+        return {'copias': control.copias()}
+    except Exception as e:
+        _error(e)
+
+
+@router.post('/control/copias/{indice}/restaurar')
+def restaurar_copia(indice: int, s: Sesion = Depends(sesion_actual)):
+    try:
+        _solo_master(s)
+        control.restaurar_copia(indice, s.nombre, actividad.ahora().strftime('%Y-%m-%d %H:%M'))
+        return {'ok': True}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         _error(e)
 

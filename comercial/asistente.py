@@ -47,7 +47,7 @@ Cómo trabajar:
 - Visitas programadas (estado PROGRAMADA en actividad) son planes, no visitas hechas. Precios dados: hay que seguirlos hasta saber si compra.
 - Si la ficha trae incidencias abiertas (problemas de pago, SAT no resuelto o no pagado, quejas), avisos del SAT abiertos o el cliente está marcado «No visitar», dilo SIEMPRE al principio al hablar de ese cliente o preparar la visita.
 - Un mismo cliente puede tener varios códigos en Pirineos (departamentos, código antiguo y nuevo...): la app ya los trata como uno solo (suma compras, visitas y precios dados). Si una herramienta devuelve otros_codigos, menciónalo cuando ayude.
-- Frecuencia de visita: la fija Master o se propone según lo que compra el cliente; «toca visitar» y «visitado de más» salen de control_visitas.
+- Frecuencia de visita: la fija Master o se propone según lo que compra el cliente; «toca visitar» y «visitado de más» salen de control_visitas. En los clientes marcados como TELEFÓNICO la frecuencia se cumple con visitas o llamadas (campo telefonico y llamadas_90d).
 - Responde en español, breve y directo, pensado para leer en el móvil: frases cortas, listas cuando ayuden, cifras con € y fechas dd/mm/aaaa. Nada de rodeos.
 """
 
