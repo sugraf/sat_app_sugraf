@@ -18,6 +18,8 @@ DESTINOS_PRECIOS = ['lucia@sugraf.es', 'carolina@sugraf.es']
 DESTINOS_PEDIDOS = ['carolina@sugraf.es']
 # Presupuestos solicitados en visitas o llamadas («¿Presupuesto solicitado?» = Sí).
 DESTINOS_PRESUPUESTOS = ['lucia@sugraf.es']
+# Solicitudes de SAT (precio de pieza, aviso técnico...) apuntadas en visitas o llamadas: van a Laura.
+DESTINOS_SAT = ['laura@sugraf.es']
 
 
 def _eur(n):
@@ -148,19 +150,44 @@ def presupuesto_solicitado(comercial, d, productos, cambio=False):
     return enviar(DESTINOS_PRESUPUESTOS, asunto, '\n'.join(lineas))
 
 
+def solicitud_sat(comercial, d, productos, cambio=False):
+    """Correo a Laura cuando en una visita o llamada se pide algo del SAT (LINEA_OFERTA = «SAT · Precio de pieza»,
+    «SAT · Aviso técnico» o «SAT · Otro»): precio de una pieza, un aviso técnico, etc."""
+    que = (d.get('LINEA_OFERTA') or 'SAT').split('·', 1)[-1].strip() if '·' in (d.get('LINEA_OFERTA') or '') else 'Otro'
+    tipo = 'visita' if d.get('TIPO') == 'VISITA' else 'llamada'
+    fecha = f"{d['FECHA'][8:10]}/{d['FECHA'][5:7]}/{d['FECHA'][:4]}" if d.get('FECHA') else ''
+    asunto = f"{'Cambio en solicitud SAT' if cambio else 'Solicitud SAT'} · {que} · {d.get('CLIENTE', '')} ({comercial})"
+    lineas = [
+        'Hola, Laura:',
+        '',
+        f"{comercial} ha registrado {'un cambio en ' if cambio else ''}una solicitud para el SAT en la {tipo} del {fecha}.",
+        '',
+        f"Cliente:       {d.get('CLIENTE', '')}" + (f" (código {d['COD_CLIENTE']})" if d.get('COD_CLIENTE') else ''),
+        f"Qué pide:      {que}",
+    ]
+    if productos:
+        lineas += ['', 'Pieza / máquina:'] + [f'- {p}' for p in productos]
+    if d.get('NECESIDADES'):
+        lineas += ['', f"Descripción:   {d['NECESIDADES']}"]
+    if d.get('DESCRIPCION'):
+        lineas += ['', f"Lo hablado en la {tipo}: {d['DESCRIPCION']}"]
+    lineas += ['', 'Es un aviso automático de la app comercial.']
+    return enviar(DESTINOS_SAT, asunto, '\n'.join(lineas))
+
+
 def recordatorio_pedido(p):
-    """Segundo correo a la oficina cuando, pasadas 24 h, en Pirineos no aparece ninguna venta ni pedido de cliente
+    """Segundo correo a la oficina cuando, pasadas 24 h, en Pirineos no aparece ningún albarán, venta ni pedido de cliente
     que demuestre que el pedido se ha tramitado."""
     refs = sorted({l['referencia'] for l in p['lineas'] if l.get('referencia')})
     asunto = f"Revisar pedido sin tramitar · {p['cliente']} · enviado el {p['creado_txt'][:10]} ({p['comercial']})"
     if not p.get('cod_cliente'):
         motivo = ('El cliente no tiene código de Pirineos, así que la app no puede comprobar sola si se ha tramitado.')
     elif refs:
-        motivo = (f"Desde el {p['creado_txt'][:10]} no aparece en Pirineos ninguna venta ni pedido de cliente de "
+        motivo = (f"Desde el {p['creado_txt'][:10]} no aparece en Pirineos ningún albarán, venta ni pedido de cliente de "
                   f"{'esa referencia' if len(refs) == 1 else 'esas referencias'} ({', '.join(refs)}) para este cliente.")
     else:
         motivo = (f"El pedido no lleva referencias de Pirineos y desde el {p['creado_txt'][:10]} no aparece ninguna venta "
-                  "ni pedido de cliente de ningún producto para este cliente.")
+                  "ni albarán ni pedido de cliente de ningún producto para este cliente.")
     lineas = [
         'Hola:',
         '',

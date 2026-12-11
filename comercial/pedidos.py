@@ -2,15 +2,17 @@
 """Pedidos que mandan los comerciales desde la app (pestaña «Pedidos»): consumibles o maquinaria para un cliente.
 
 Al enviarlo se manda un correo a la oficina (correo.DESTINOS_PEDIDOS: carolina@sugraf.es) con todo el detalle.
-Si pasadas 24 h no aparece en Pirineos ninguna venta ni pedido de cliente que lo demuestre tramitado, se manda un
-segundo correo para que lo compruebe (revisar(), que llama Vercel tres veces al día: ver vercel.json).
+Si pasadas 24 h no aparece en Pirineos ningún albarán, venta ni pedido de cliente que lo demuestre tramitado, se manda un
+segundo correo para que lo compruebe (revisar(), que llama Vercel una vez al día: ver vercel.json). Para no avisar de lo
+que ya está gestionado: se busca por todos los códigos del cliente y también por su nombre en los pedidos pendientes,
+desde unos días antes del pedido, y si los Excel de Pirineos no están al día no se manda nada.
 Además, si existe SAT-App/Comerciales/Pedidos_comerciales.json (creado a mano: la cuenta de servicio no puede
 crear ficheros, solo actualizarlos; contenido inicial {"pedidos": []}), se guarda ahí para la lista de
 «Pedidos enviados». Si no existe, el pedido se envía igual por correo, pero no queda en la lista.
 """
 import secrets
 import threading
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from comercial import almacen, pirineos
 
@@ -21,6 +23,9 @@ TIPOS_ANTIGUOS = {'Piezas': 'Consumibles', 'Máquinas': 'Maquinaria'}
 MAX_GUARDADOS = 1500
 HORAS_RECORDATORIO = 24      # tiempo que se da a la oficina para tramitarlo antes del segundo correo
 DIAS_MAX_RECORDATORIO = 15   # los pedidos más antiguos ya no se revisan
+DIAS_ANTES = 3               # si la oficina ya lo había metido en Pirineos (pedido por teléfono...) unos días antes, cuenta
+DIAS_OTRA_REFERENCIA = 7     # albarán o pedido del cliente con otra referencia (sustituta, equivalente) en estos días: cuenta
+HORAS_DATOS_VIEJOS = 36      # si los Excel de Pirineos llevan más sin actualizarse, no se avisa (podría estar ya tramitado)
 _lock = threading.Lock()
 
 
@@ -82,28 +87,60 @@ def listar(nombres_comerciales=None):
 
 
 # ---------------------------------------------------------------- ¿se ha tramitado?
+def _mas_dias(fecha, dias):
+    try:
+        return (date.fromisoformat(fecha) + timedelta(days=dias)).isoformat()
+    except ValueError:
+        return fecha
+
+
 def movimiento(p):
-    """Primera venta o pedido de cliente de Pirineos que demuestra que el pedido se ha tramitado: del mismo cliente
-    (cualquiera de sus códigos), desde el día del pedido y, si el pedido lleva referencias, de alguna de ellas (si no
-    lleva ninguna, vale cualquier producto). None si no aparece nada o el cliente no tiene código."""
+    """Primer albarán/venta o pedido de cliente de Pirineos que demuestra que el pedido se ha tramitado: del mismo
+    cliente (cualquiera de sus códigos y, en pedidos pendientes, también por nombre, por si allí no se reconoce el
+    código), desde DIAS_ANTES días antes del pedido. Primero se busca alguna de sus referencias (si no lleva ninguna,
+    vale cualquier producto); si no aparece, vale también cualquier albarán o pedido de ese cliente en los
+    DIAS_OTRA_REFERENCIA días siguientes (la oficina puede haber servido una referencia sustituta o equivalente).
+    None si no aparece nada o el cliente no tiene código."""
     cod = p.get('cod_cliente')
     if not cod:
         return None
-    desde = (p.get('creado') or '')[:10]
+    creado = (p.get('creado') or '')[:10]
+    desde, hasta_otra = _mas_dias(creado, -DIAS_ANTES), _mas_dias(creado, DIAS_OTRA_REFERENCIA)
     codigos = set(pirineos.codigos_hermanos(cod)) | {cod}
+    cl = pirineos.clientes()
+    nombres = {pirineos.clave_nombre(n) for n in [p.get('cliente', '')] + [cl[c]['nombre'] for c in codigos if c in cl]} - {''}
     refs = {l['referencia'] for l in p.get('lineas', []) if l.get('referencia')}
-    vale = (lambda ref: ref in refs) if refs else (lambda ref: True)
+
+    candidatos = []
     ventas, _ = pirineos.todas_las_ventas()
     lineas = next((ventas[c] for c in codigos if c in ventas), [])   # los códigos hermanos comparten la lista
-    for l in sorted(lineas, key=lambda l: l['fecha']):
-        if l['fecha'] >= desde and (l['cantidad'] or 0) > 0 and vale(l['referencia']):
-            return {'tipo': 'venta', 'fecha': l['fecha'], 'documento': l['documento'], 'referencia': l['referencia'],
-                    'descripcion': l['descripcion']}
-    for x in sorted(pirineos.pedidos_pendientes(), key=lambda x: x['fecha']):
-        if x.get('codigo') in codigos and x['fecha'] >= desde and vale(x['referencia']):
-            return {'tipo': 'pedido de cliente', 'fecha': x['fecha'], 'documento': x['pedido'], 'referencia': x['referencia'],
-                    'descripcion': x['descripcion']}
+    for l in lineas:
+        if l['fecha'] >= desde and (l['cantidad'] or 0) > 0:
+            candidatos.append({'tipo': (l.get('tipo') or 'venta').lower(), 'fecha': l['fecha'], 'documento': l['documento'],
+                               'referencia': l['referencia'], 'descripcion': l['descripcion']})
+    for x in pirineos.pedidos_pendientes():
+        if x['fecha'] >= desde and (x.get('codigo') in codigos or pirineos.clave_nombre(x['cliente_nombre']) in nombres):
+            candidatos.append({'tipo': 'pedido de cliente', 'fecha': x['fecha'], 'documento': x['pedido'],
+                               'referencia': x['referencia'], 'descripcion': x['descripcion']})
+    candidatos.sort(key=lambda c: c['fecha'])
+    for c in candidatos:
+        if not refs or c['referencia'] in refs:
+            return c
+    for c in candidatos:
+        if c['fecha'] <= hasta_otra:
+            return dict(c, otra_referencia=True)
     return None
+
+
+def datos_viejos():
+    """Texto si los Excel de Pirineos que se usan para comprobarlo (ventas del año y pedidos pendientes) llevan más de
+    HORAS_DATOS_VIEJOS sin actualizarse: entonces no se avisa, porque puede que ya esté tramitado."""
+    viejos = []
+    for nombre in ('ventas:MovimientosVentaActual.xlsx', 'pedidos'):
+        h = pirineos.horas_sin_actualizar(nombre)
+        if h is not None and h > HORAS_DATOS_VIEJOS:
+            viejos.append(f'{nombre.split(":")[-1]} ({h:.0f} h)')
+    return ('Datos de Pirineos sin actualizar: ' + ', '.join(viejos)) if viejos else ''
 
 
 def revisar(momento):
@@ -117,6 +154,7 @@ def revisar(momento):
     ahora = momento.replace(tzinfo=None)
     sello = momento.strftime('%Y-%m-%d %H:%M')
     cambios, tramitados, avisados, errores = {}, [], [], []
+    viejos = None    # se mira una sola vez, después de leer los Excel de Pirineos (al buscar el primer movimiento)
     for p in lista:
         if p.get('recordatorio') or p.get('tramitado'):
             continue
@@ -134,6 +172,11 @@ def revisar(momento):
         if mov:
             cambios[p['id']] = {'tramitado': dict(mov, detectado=sello)}
             tramitados.append(p['id'])
+            continue
+        if viejos is None:
+            viejos = datos_viejos()
+        if viejos:          # sin datos al día no se puede saber: mejor no avisar en falso (se vuelve a mirar mañana)
+            errores.append(f"{p.get('id')}: {viejos}")
             continue
         ok, error = correo.recordatorio_pedido(p)
         if ok:

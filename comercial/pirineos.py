@@ -89,8 +89,26 @@ def _cargado(nombre_logico, buscar, procesar):
             return entrada['datos']
         raise
     with _lock:
-        _cache[nombre_logico] = {'clave': clave, 'datos': datos, 'comprobado': time.time()}
+        _cache[nombre_logico] = {'clave': clave, 'datos': datos, 'comprobado': time.time(),
+                                 'modificado': meta.get('modifiedTime') if meta else None}
     return datos
+
+
+def horas_sin_actualizar(nombre_logico):
+    """Horas desde la última vez que se actualizó en Drive un fichero ya leído (p. ej. 'pedidos' o
+    'ventas:MovimientosVentaActual.xlsx'); None si no se sabe."""
+    m = (_cache.get(nombre_logico) or {}).get('modificado')
+    if not m:
+        return None
+    try:
+        try:
+            cuando = datetime.fromtimestamp(float(m))          # pruebas locales: mtime del fichero
+            return (datetime.now() - cuando).total_seconds() / 3600
+        except ValueError:
+            cuando = datetime.fromisoformat(str(m).replace('Z', '+00:00'))   # Drive: 2026-12-10T07:00:00.000Z
+            return (datetime.now(cuando.tzinfo) - cuando).total_seconds() / 3600
+    except Exception:
+        return None
 
 
 def _falta(nombre, ruta):

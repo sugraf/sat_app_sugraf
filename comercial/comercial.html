@@ -1611,6 +1611,9 @@ function abrirFormulario() {
 const SEP_PRODUCTOS = ' | ';
 const productosDe = txt => String(txt || '').split(SEP_PRODUCTOS).map(x => x.trim()).filter(Boolean);
 const variosProductos = () => FORM.ofertaLinea !== 'Maquinaria';
+// SAT: no es una oferta de la oficina; va por correo a Laura. Se guarda en LINEA_OFERTA como «SAT · <qué>».
+const TIPOS_SAT = ['Precio de pieza', 'Aviso técnico', 'Otro'];
+const esSat = l => String(l || '').startsWith('SAT');
 function htmlOfertaForm(r) {
   FORM.oferta = r.OFERTA || '';
   FORM.ofertaArts = r.OFERTA === 'SI' ? productosDe(r.PRODUCTOS) : [];
@@ -1621,9 +1624,15 @@ function htmlOfertaForm(r) {
     <div class="seg" id="f-oferta-seg">${[['NO', 'No'], ['SI', 'Sí']].map(([v, n]) =>
       `<button type="button" data-v="${v}" class="${FORM.oferta === v ? 'on' : ''}" onclick="marcarOferta('${v}')">${n}</button>`).join('')}</div>
     <div id="f-oferta-det" style="display:${FORM.oferta === 'SI' ? 'block' : 'none'}; margin-top:2px;">
-      <label>¿Maquinaria o consumibles?${ast}</label>
-      <div class="seg" id="f-oferta-linea">${[['Maquinaria', 'Maquinaria'], ['Consumibles', 'Consumibles']].map(([v, n]) =>
-        `<button type="button" data-v="${v}" class="${FORM.ofertaLinea === v ? 'on' : ''}" onclick="marcarLineaOferta('${v}')">${n}</button>`).join('')}</div>
+      <label>¿Maquinaria, consumibles o SAT?${ast}</label>
+      <div class="seg" id="f-oferta-linea">${[['Maquinaria', 'Maquinaria'], ['Consumibles', 'Consumibles'], ['SAT', 'SAT']].map(([v, n]) =>
+        `<button type="button" data-v="${v}" class="${(v === 'SAT' ? esSat(FORM.ofertaLinea) : FORM.ofertaLinea === v) ? 'on' : ''}" onclick="marcarLineaOferta('${v}')">${n}</button>`).join('')}</div>
+      <div id="f-oferta-sat" style="display:${esSat(FORM.ofertaLinea) ? 'block' : 'none'};">
+        <label>¿Qué necesita del SAT?${ast}</label>
+        <div class="seg" id="f-oferta-sat-tipo">${TIPOS_SAT.map(t =>
+          `<button type="button" data-v="SAT · ${t}" class="${FORM.ofertaLinea === 'SAT · ' + t ? 'on' : ''}" onclick="marcarLineaOferta('SAT · ${t}')">${t}</button>`).join('')}</div>
+        <div class="t-small" style="margin:4px 2px 6px;">Le llega por correo a Laura (SAT). No pasa por Generación de ofertas.</div>
+      </div>
       <label id="f-oferta-que-label">Qué (referencia o nombre)${ast}</label>
       <div id="f-oferta-elegido"></div>
       <input id="f-oferta-buscar" type="search" autocomplete="off" placeholder="Busca un artículo o escribe el nombre tal cual..." oninput="buscarArticuloOferta(this.value)">
@@ -1633,8 +1642,13 @@ function htmlOfertaForm(r) {
     </div>`;
 }
 function marcarLineaOferta(v) {
+  // «SAT» a secas: se elige luego qué (si ya había uno de SAT, se mantiene).
+  if (v === 'SAT') v = esSat(FORM.ofertaLinea) ? FORM.ofertaLinea : 'SAT';
   FORM.ofertaLinea = v;
-  document.querySelectorAll('#f-oferta-linea button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  document.querySelectorAll('#f-oferta-linea button').forEach(b => b.classList.toggle('on', b.dataset.v === 'SAT' ? esSat(v) : b.dataset.v === v));
+  document.querySelectorAll('#f-oferta-sat-tipo button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  const sat = document.getElementById('f-oferta-sat');
+  if (sat) sat.style.display = esSat(v) ? 'block' : 'none';
   pintarArticuloOferta();
 }
 function marcarOferta(v) {
@@ -1654,7 +1668,9 @@ function pintarArticuloOferta() {
       <span style="flex:1;">${esc(t)}</span><button class="btn btn-ghost btn-sm" type="button" onclick="quitarArticuloOferta(${i})">Quitar</button></div>`).join('') +
     (!varios && n > 1 ? '<div class="t-small" style="color:#fca5a5; margin:2px 2px 6px;">En maquinaria se pide presupuesto de un solo producto: quita los que sobren.</div>' : '');
   const lab = document.getElementById('f-oferta-que-label');
-  if (lab) lab.innerHTML = (varios ? 'Productos (referencia o nombre; puedes añadir varios)' : 'Qué (referencia o nombre)') + ' <span style="color:#fca5a5">*</span>';
+  if (lab) lab.innerHTML = esSat(FORM.ofertaLinea)
+    ? 'Pieza o máquina (referencia o nombre; opcional si lo explicas en la descripción)'
+    : (varios ? 'Productos (referencia o nombre; puedes añadir varios)' : 'Qué (referencia o nombre)') + ' <span style="color:#fca5a5">*</span>';
   if (bus) {
     bus.style.display = !varios && n ? 'none' : '';
     bus.placeholder = n ? 'Añadir otro producto: busca o escribe el nombre...' : 'Busca un artículo o escribe el nombre tal cual...';
@@ -1780,8 +1796,16 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
       return {ok: false, error: 'Para cerrar la visita falta: ' + faltan.join(', ') + '. Se puede guardar como sin terminar.'};
     }
   }
-  if (d.OFERTA === 'SI' && (!d.LINEA_OFERTA || !d.PRODUCTOS)) {
-    const falta = [!d.LINEA_OFERTA && 'si es maquinaria o consumibles', !d.PRODUCTOS && 'la referencia o el nombre del producto'].filter(Boolean).join(' y ');
+  if (d.OFERTA === 'SI' && d.LINEA_OFERTA === 'SAT') {
+    await aviso('Has marcado SAT: indica qué necesita (precio de pieza, aviso técnico u otro).', 'error');
+    return {ok: false, error: 'Solicitud SAT: falta indicar qué necesita (Precio de pieza, Aviso técnico u Otro).'};
+  }
+  if (d.OFERTA === 'SI' && esSat(d.LINEA_OFERTA) && !d.PRODUCTOS && !d.NECESIDADES) {
+    await aviso('Solicitud para el SAT: indica la pieza o máquina, o explica en la descripción qué necesita.', 'error');
+    return {ok: false, error: 'Solicitud SAT: falta la pieza o una descripción.'};
+  }
+  if (d.OFERTA === 'SI' && !esSat(d.LINEA_OFERTA) && (!d.LINEA_OFERTA || !d.PRODUCTOS)) {
+    const falta = [!d.LINEA_OFERTA && 'si es maquinaria, consumibles o SAT', !d.PRODUCTOS && 'la referencia o el nombre del producto'].filter(Boolean).join(' y ');
     await aviso('Has marcado que se ha solicitado presupuesto: indica ' + falta + '.', 'error');
     return {ok: false, error: 'Presupuesto solicitado: falta ' + falta + '.'};
   }
@@ -1808,7 +1832,10 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
     const mensaje = (abierta ? 'Guardada. La visita sigue sin terminar: la tienes en «Hoy» para completarla y cerrarla.'
                              : tipo === 'VISITA' ? 'Visita cerrada.' : 'Guardado.') +
       (rec && d.PROXIMA_ACCION !== (FORM.registro.PROXIMA_ACCION || '') ? `\n\n${rec.tipo} apuntada en tu agenda para el ${fechaLarga(rec.fecha)}.` : '') +
-      (!ofertaNueva ? '' : avisoOf && !avisoOf.ok
+      (!ofertaNueva ? '' : esSat(d.LINEA_OFERTA)
+        ? (avisoOf && avisoOf.ok ? `\n\nSolicitud enviada por correo a Laura (${avisoOf.destinos || 'SAT'}).`
+                                 : `\n\n⚠ La visita se ha guardado, pero NO se ha podido enviar el correo a Laura (${(avisoOf && (avisoOf.correo_error || avisoOf.error)) || 'error'}). Díselo a Laura.`)
+        : avisoOf && !avisoOf.ok
         ? `\n\n⚠ La visita se ha guardado, pero NO se ha podido avisar a la oficina del presupuesto (${avisoOf.error || 'error'}). Díselo a la oficina.`
         : `\n\nPresupuesto avisado a la oficina en «${(avisoOf && avisoOf.nombre) || (d.LINEA_OFERTA === 'Maquinaria' ? 'Ofertas de maquinaria' : 'Ofertas de consumibles')}» para que la prepare` +
           (avisoOf && avisoOf.correo === false ? `.\n\n⚠ No se ha podido enviar el correo a lucia@sugraf.es (${avisoOf.correo_error || 'error'}).` : ' y por correo a lucia@sugraf.es.'));
@@ -2202,7 +2229,7 @@ function definirAccionesRobot() {
         recordar_tipo: {type: 'string', enum: ['Visita', 'Llamada'], description: 'Recordar visita/llamada el día… (se apunta en la agenda)'},
         recordar_fecha: {type: 'string', description: 'AAAA-MM-DD'}, observaciones: {type: 'string'},
         oferta: {type: 'string', enum: ['SI', 'NO'], description: '¿Se ha solicitado presupuesto? (obligatorio para cerrar)'},
-        oferta_linea: {type: 'string', enum: ['Maquinaria', 'Consumibles'], description: 'Si se ha solicitado presupuesto: si es de maquinaria o de consumibles (obligatorio)'},
+        oferta_linea: {type: 'string', enum: ['Maquinaria', 'Consumibles', 'SAT · Precio de pieza', 'SAT · Aviso técnico', 'SAT · Otro'], description: 'Si se ha solicitado presupuesto: maquinaria, consumibles o algo del SAT (precio de una pieza, aviso técnico u otro; lo del SAT va por correo a Laura) (obligatorio)'},
         oferta_articulo: {type: 'string', description: 'Si se ha solicitado presupuesto: referencia o nombre del producto (obligatorio). En consumibles pueden ser varios, separados por punto y coma; en maquinaria, uno. Cada uno se busca y se elige el primer artículo que coincida o, si no hay ninguno, se guarda el nombre tal cual'},
         oferta_descripcion: {type: 'string', description: 'Si hay oferta: breve descripción libre de lo que se oferta'},
       }),

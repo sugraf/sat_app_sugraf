@@ -164,6 +164,14 @@ CAMPOS_PARA_CERRAR = [('CLIENTE', 'cliente'), ('FECHA', 'fecha'), ('HORA_INICIO'
 # libre (opcional). Avisa a la oficina en Generación de ofertas (de maquinaria o de consumibles, según la línea).
 OFERTA_SI, OFERTA_NO = 'SI', 'NO'
 LINEAS_OFERTA = ('Maquinaria', 'Consumibles')
+# También se puede pedir algo del SAT (precio de una pieza, un aviso técnico...): LINEA_OFERTA = «SAT · <qué>».
+# No es una oferta de la oficina: no va a Generación de ofertas ni a Ofertas, solo por correo a Laura (correo.DESTINOS_SAT).
+TIPOS_SAT = ('Precio de pieza', 'Aviso técnico', 'Otro')
+LINEAS_SAT = tuple(f'SAT · {t}' for t in TIPOS_SAT)
+
+
+def es_sat(linea):
+    return (linea or '').startswith('SAT')
 
 
 def _faltan(d, anterior=''):
@@ -178,7 +186,9 @@ def _comprobar_oferta(d):
     if d['OFERTA'] == OFERTA_SI and not d.get('PRODUCTOS') and not d.get('NECESIDADES'):
         raise HTTPException(status_code=400, detail='Has marcado que se ha solicitado presupuesto: indica qué producto o escribe una breve descripción.')
     linea = (d.get('LINEA_OFERTA') or '').strip().lower()
-    d['LINEA_OFERTA'] = next((l for l in LINEAS_OFERTA if l.lower() == linea), '')
+    d['LINEA_OFERTA'] = next((l for l in LINEAS_OFERTA + LINEAS_SAT if l.lower() == linea), '')
+    if not d['LINEA_OFERTA'] and linea.startswith('sat'):
+        d['LINEA_OFERTA'] = next((l for l in LINEAS_SAT if normalizar(l.split('·')[1]).lower().strip() in normalizar(linea).lower()), 'SAT · Otro')
     if d['OFERTA'] != OFERTA_SI and d['TIPO'] in ('VISITA', 'LLAMADA'):
         d['PRODUCTOS'] = d['NECESIDADES'] = d['LINEA_OFERTA'] = ''
 
@@ -213,6 +223,8 @@ def _avisar_oferta(s, d, registro, previo=None):
     Si falla, la visita queda guardada igual. Devuelve {modulo, nombre, ok, error} o None si no había que avisar."""
     previo = previo or {}
     id_registro = registro.get('ID', '')
+    if d.get('OFERTA') == OFERTA_SI and es_sat(d.get('LINEA_OFERTA')):
+        return _avisar_sat(s, d, registro, previo)
     if d.get('OFERTA') != OFERTA_SI:
         if previo.get('OFERTA') == OFERTA_SI and id_registro:
             try:
@@ -245,6 +257,29 @@ def _avisar_oferta(s, d, registro, previo=None):
                 'correo': correo_ok, 'correo_error': correo_error}
     except Exception as e:
         return {'modulo': modulo, 'nombre': MODULOS_OFERTA.get(modulo, modulo), 'ok': False, 'error': str(e)}
+
+
+def _avisar_sat(s, d, registro, previo):
+    """Solicitud para el SAT (precio de pieza, aviso técnico...): solo correo a Laura. Si antes era una oferta de
+    maquinaria o consumibles, se retira el aviso que se puso en Generación de ofertas."""
+    id_registro = registro.get('ID', '')
+    era_sat = previo.get('OFERTA') == OFERTA_SI and es_sat(previo.get('LINEA_OFERTA'))
+    if previo.get('OFERTA') == OFERTA_SI and not era_sat and id_registro:
+        try:
+            notificaciones.retirar('OFERTA_CONSEGUIDA', id_registro, actividad.ahora())
+        except Exception:
+            pass
+    if era_sat and all(previo.get(c, '') == d.get(c, '') for c in ('PRODUCTOS', 'NECESIDADES', 'LINEA_OFERTA')):
+        return None
+    productos = [p.strip() for p in (d.get('PRODUCTOS') or '').split(' | ') if p.strip()]
+    try:
+        from comercial import correo
+        ok, error = correo.solicitud_sat(s.nombre, d, productos, cambio=era_sat)
+        destinos = ', '.join(correo.DESTINOS_SAT)
+    except Exception as e:
+        ok, error, destinos = False, str(e), 'Laura'
+    return {'modulo': 'sat', 'nombre': 'SAT', 'ok': ok, 'error': error or '', 'correo': ok, 'correo_error': error,
+            'destinos': destinos}
 
 
 def _correo_presupuesto(s, d, productos, cambio=False):
@@ -1630,6 +1665,7 @@ def seguimiento_comercial(s, comercial='', cliente=''):
     regs = [r for r in todas if r['TIPO'] == 'PRECIO' and r['ESTADO'] == actividad.REGISTRADA]
     precios = sorted(_con_seguimiento_precio(regs), key=lambda r: r['FECHA'], reverse=True)
     pedidas_regs = [r for r in todas if r['TIPO'] in ('VISITA', 'LLAMADA') and r.get('OFERTA') == OFERTA_SI
+                    and not es_sat(r.get('LINEA_OFERTA'))      # lo del SAT va por correo a Laura, no es una oferta
                     and r['ESTADO'] in (actividad.REGISTRADA, actividad.SIN_TERMINAR)]
     try:
         lista, avisos = ofertas.leer_ofertas()
