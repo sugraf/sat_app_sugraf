@@ -51,6 +51,13 @@ SIN_TERMINAR, REGISTRADA, ANULADA = 'SIN TERMINAR', 'REGISTRADA', 'ANULADA'
 # Visita o reunión programada para un día (aún no hecha). Al confirmarla se rellena como una visita normal.
 PROGRAMADA = 'PROGRAMADA'
 
+# Históricos mal atribuidos (solo al leer; el Excel de Drive no se toca y nada se pierde):
+# las visitas apuntadas en el fichero de Hugo hasta el 08/06/2026 (incluido) son de Celia,
+# porque Hugo entró después. COMERCIAL_ORIGINAL guarda lo que pone el Excel.
+REASIGNAR_HISTORICO = [
+    {'fichero': 'hugo', 'de': 'Hugo', 'a': 'Celia', 'hasta': '2026-06-08'},
+]
+
 _locks = {clave: threading.Lock() for clave in USUARIOS}
 _cache = {}  # nombre fichero -> (modifiedTime, DataFrame)
 
@@ -100,8 +107,15 @@ def _guardar(nombre, meta, df, filas_antes):
     _cache.pop(nombre, None)
 
 
-def _registros(df):
-    return [{k: (v if v is not None else '') for k, v in fila.items()} for fila in df[COLUMNAS].to_dict('records')]
+def _registros(df, clave=None):
+    regs = [{k: (v if v is not None else '') for k, v in fila.items()} for fila in df[COLUMNAS].to_dict('records')]
+    for r in regs:
+        r['COMERCIAL_ORIGINAL'] = r['COMERCIAL']
+        for regla in REASIGNAR_HISTORICO:
+            if (clave == regla['fichero'] and r['COMERCIAL'] == regla['de'] and r['TIPO'] == 'VISITA'
+                    and r['FECHA'] and str(r['FECHA'])[:10] <= regla['hasta']):
+                r['COMERCIAL'] = regla['a']
+    return regs
 
 
 # ---------------------------------------------------------------- lectura
@@ -109,7 +123,7 @@ def listar(claves, desde='', hasta='', incluir_anuladas=False):
     """Registros de los usuarios indicados entre dos fechas (YYYY-MM-DD, incluidas)."""
     def uno(clave):
         _, df = _leer(_nombre(clave), COLUMNAS)
-        return _registros(df)
+        return _registros(df, clave)
 
     with ThreadPoolExecutor(max_workers=max(1, len(claves))) as ex:
         todos = [r for lista in ex.map(uno, claves) for r in lista]
@@ -129,7 +143,7 @@ def listar(claves, desde='', hasta='', incluir_anuladas=False):
 def obtener(clave, id_registro):
     _, df = _leer(_nombre(clave), COLUMNAS)
     filas = df[df['ID'] == id_registro]
-    return _registros(filas)[0] if len(filas) else None
+    return _registros(filas, clave)[0] if len(filas) else None
 
 
 def historial(clave, id_registro):
@@ -251,9 +265,9 @@ def actualizar(clave, usuario, id_registro, cambios, accion='MODIFICACIÓN'):
                 diferencias.append((campo, anterior, str(valor)))
                 df.at[i, campo] = str(valor)
         if not diferencias:
-            return _registros(df.loc[[i]])[0]
+            return _registros(df.loc[[i]], clave)[0]
         df.at[i, 'MODIFICADO_POR'] = usuario
         df.at[i, 'MODIFICADO_EN'] = ahora().strftime('%Y-%m-%d %H:%M:%S')
         _guardar(_nombre(clave), meta, df, antes)
         _anotar(clave, usuario, id_registro, accion, diferencias)
-        return _registros(df.loc[[i]])[0]
+        return _registros(df.loc[[i]], clave)[0]
