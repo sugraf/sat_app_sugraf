@@ -52,7 +52,7 @@ SIN_TERMINAR, REGISTRADA, ANULADA = 'SIN TERMINAR', 'REGISTRADA', 'ANULADA'
 PROGRAMADA = 'PROGRAMADA'
 
 # Históricos mal atribuidos (solo al leer; el Excel de Drive no se toca y nada se pierde):
-# las visitas apuntadas en el fichero de Hugo hasta el 08/06/2026 (incluido) son de Celia,
+# las visitas y llamadas apuntadas en el fichero de Hugo hasta el 08/06/2026 (incluido) son de Celia,
 # porque Hugo entró después. COMERCIAL_ORIGINAL guarda lo que pone el Excel.
 REASIGNAR_HISTORICO = [
     {'fichero': 'hugo', 'de': 'Hugo', 'a': 'Celia', 'hasta': '2026-06-08'},
@@ -112,7 +112,7 @@ def _registros(df, clave=None):
     for r in regs:
         r['COMERCIAL_ORIGINAL'] = r['COMERCIAL']
         for regla in REASIGNAR_HISTORICO:
-            if (clave == regla['fichero'] and r['COMERCIAL'] == regla['de'] and r['TIPO'] == 'VISITA'
+            if (clave == regla['fichero'] and r['COMERCIAL'] == regla['de'] and r['TIPO'] in ('VISITA', 'LLAMADA')
                     and r['FECHA'] and str(r['FECHA'])[:10] <= regla['hasta']):
                 r['COMERCIAL'] = regla['a']
     return regs
