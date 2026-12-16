@@ -13,6 +13,7 @@
 import os
 import sys
 import io
+import json
 import re
 import threading
 import time
@@ -424,31 +425,56 @@ def _coincidencia_producto(pedido, oferta):
     return 0
 
 
-def _validar_oferta_entregada(d):
-    if not d.get('OFERTA_ENTREGADA_ID') and not d.get('OFERTA_ENTREGADA'):
+def _entregas_actividad(registro):
+    try:
+        lista = json.loads(registro.get('OFERTAS_ENTREGADAS') or '[]')
+    except (TypeError, ValueError):
+        lista = []
+    lista = [x for x in lista if isinstance(x, dict) and str(x.get('nombre', '')).strip()]
+    if not lista and registro.get('OFERTA_ENTREGADA'):
+        lista = [{'id': registro.get('OFERTA_ENTREGADA_ID', ''), 'nombre': registro['OFERTA_ENTREGADA']}]
+    return lista
+
+
+def _validar_ofertas_entregadas(d):
+    lista = _entregas_actividad(d)
+    if not lista:
+        d.update(OFERTAS_ENTREGADAS='[]', OFERTA_ENTREGADA_ID='', OFERTA_ENTREGADA='', OFERTA_ENTREGADA_FECHA='')
         return
     if d.get('TIPO') != 'VISITA':
-        raise HTTPException(status_code=400, detail='La oferta entregada se registra en una visita.')
-    identificador = d.get('OFERTA_ENTREGADA_ID', '')
-    nombre = d.get('OFERTA_ENTREGADA', '').strip()
-    if identificador == 'MANUAL':
+        raise HTTPException(status_code=400, detail='Las ofertas entregadas se registran en una visita.')
+    catalogo = {o['id']: o for o in _catalogo_ofertas_genericas()}
+    salida, usados = [], set()
+    for entrada in lista:
+        identificador = str(entrada.get('id', '') or '').strip()
+        nombre = str(entrada.get('nombre', '') or '').strip()[:180]
+        if identificador == 'MANUAL':
+            if not nombre:
+                raise HTTPException(status_code=400, detail='Escribe el nombre de cada oferta nueva.')
+            identificador = ''
+        elif identificador:
+            fila = catalogo.get(identificador)
+            if not fila or fila['estado'] == 'CADUCADA':
+                raise HTTPException(status_code=400, detail='Una oferta ya no está disponible en el catálogo. Actualiza la pantalla.')
+            nombre = fila['nombre']
         if not nombre:
-            raise HTTPException(status_code=400, detail='Escribe el nombre de la oferta entregada.')
-        d['OFERTA_ENTREGADA_ID'] = ''
-        return
-    if identificador:
-        fila = next((o for o in _catalogo_ofertas_genericas() if o['id'] == identificador and o['estado'] != 'CADUCADA'), None)
-        if not fila:
-            raise HTTPException(status_code=400, detail='La oferta ya no está disponible en el catálogo. Actualiza la pantalla.')
-        d['OFERTA_ENTREGADA'] = fila['nombre']
-        d['OFERTA_ENTREGADA_FECHA'] = d.get('FECHA', '')
+            raise HTTPException(status_code=400, detail='Hay una oferta entregada sin nombre.')
+        clave = identificador or normalizar(nombre)
+        if clave in usados:
+            continue
+        usados.add(clave)
+        salida.append({'id': identificador, 'nombre': nombre})
+    d['OFERTAS_ENTREGADAS'] = json.dumps(salida, ensure_ascii=False)
+    d['OFERTA_ENTREGADA_ID'] = salida[0]['id']
+    d['OFERTA_ENTREGADA'] = ' · '.join(x['nombre'] for x in salida)
+    d['OFERTA_ENTREGADA_FECHA'] = d.get('FECHA', '')
 
 
 def _conciliar_oferta_generica(registro, s):
-    """Marca como entregada solo una petición abierta cuyo producto encaje con lo entregado."""
-    nombre = str(registro.get('OFERTA_ENTREGADA', '')).strip()
-    if registro.get('TIPO') != 'VISITA' or registro.get('ESTADO') != actividad.REGISTRADA or not nombre or not registro.get('COD_CLIENTE'):
-        return None
+    """Relaciona cada oferta de una visita con, como máximo, una solicitud pendiente inequívoca."""
+    entregas = _entregas_actividad(registro)
+    if registro.get('TIPO') != 'VISITA' or registro.get('ESTADO') != actividad.REGISTRADA or not entregas or not registro.get('COD_CLIENTE'):
+        return []
     principal = pirineos.principal(registro['COD_CLIENTE'])
     candidatos = []
     claves = list(USUARIOS)
@@ -456,65 +482,89 @@ def _conciliar_oferta_generica(registro, s):
         ofertas_oficina, _ = ofertas.leer_ofertas()
     except Exception:
         ofertas_oficina = []
-    for r in actividad.listar(claves):
-        estado_manual = PEDIDA_ANTIGUOS.get(r.get('ESTADO_OPERACION', ''), r.get('ESTADO_OPERACION', ''))
-        if (r['ID'] == registro['ID'] or r['TIPO'] not in ('VISITA', 'LLAMADA') or r['OFERTA'] != OFERTA_SI
-                or r['ESTADO'] != actividad.REGISTRADA or r['OFERTA_ENTREGADA']
-                or estado_manual not in ('', 'ELABORAR')
-                or not r['COD_CLIENTE'] or pirineos.principal(r['COD_CLIENTE']) != principal
-                or r['FECHA'] > registro['FECHA']):
-            continue
-        texto = ' '.join((r.get('PRODUCTOS', ''), r.get('NECESIDADES', '')))
-        if any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= r['FECHA']
-               and _coincidencia_producto(texto, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
-               for o in ofertas_oficina):
-            continue  # La oficina ya preparó esa petición y aparece como Enviada en su seguimiento.
-        puntos = _coincidencia_producto(texto, nombre)
-        if puntos:
-            candidatos.append((puntos, r))
-    # Añade el mismo registro si la petición y la entrega se han producido en la visita actual.
-    estado_actual = PEDIDA_ANTIGUOS.get(registro.get('ESTADO_OPERACION', ''), registro.get('ESTADO_OPERACION', ''))
-    texto_actual = ' '.join((registro.get('PRODUCTOS', ''), registro.get('NECESIDADES', '')))
-    oficina_actual = any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= registro['FECHA']
-                         and _coincidencia_producto(texto_actual, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
-                         for o in ofertas_oficina)
-    if registro.get('OFERTA') == OFERTA_SI and estado_actual in ('', 'ELABORAR') and not oficina_actual:
-        puntos = _coincidencia_producto(texto_actual, nombre)
-        if puntos:
-            candidatos.append((puntos, registro))
-    candidatos.sort(key=lambda x: x[0], reverse=True)
-    if not candidatos or (len(candidatos) > 1 and abs(candidatos[0][0] - candidatos[1][0]) < .02):
-        return None
-    _, pedido = candidatos[0]
-    clave = next((k for k in claves if actividad.obtener(k, pedido['ID'])), None)
     clave_entrega = next((k for k in claves if actividad.obtener(k, registro['ID'])), None)
-    if not clave or not clave_entrega:
-        return None
-    cambios = {'ESTADO_OPERACION': 'ENTREGADA', 'OFERTA_ENTREGADA': nombre,
-               'OFERTA_ENTREGADA_ID': registro.get('OFERTA_ENTREGADA_ID', ''),
-               'OFERTA_ENTREGADA_FECHA': registro['FECHA'], 'OFERTA_ENTREGADA_EN_ID': registro['ID']}
-    actividad.actualizar(clave, s.nombre, pedido['ID'], cambios, accion='OFERTA GENÉRICA ENTREGADA')
-    actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'OFERTA_PEDIDA_ID': pedido['ID']}, accion='VÍNCULO OFERTA ENTREGADA')
-    return pedido['ID']
+    if not clave_entrega:
+        return []
+    enlazados, usados = [], set()
+    solicitudes = actividad.listar(claves)
+    for entrega in entregas:
+        nombre = entrega['nombre']
+        candidatos = []
+        for r in solicitudes:
+            estado_manual = PEDIDA_ANTIGUOS.get(r.get('ESTADO_OPERACION', ''), r.get('ESTADO_OPERACION', ''))
+            if (r['ID'] in usados or r['TIPO'] not in ('VISITA', 'LLAMADA') or r['OFERTA'] != OFERTA_SI
+                    or r['ESTADO'] != actividad.REGISTRADA or r['OFERTA_ENTREGADA']
+                    or estado_manual not in ('', 'ELABORAR') or not r['COD_CLIENTE']
+                    or pirineos.principal(r['COD_CLIENTE']) != principal or r['FECHA'] > registro['FECHA']):
+                continue
+            texto = ' '.join((r.get('PRODUCTOS', ''), r.get('NECESIDADES', '')))
+            if any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= r['FECHA']
+                   and _coincidencia_producto(texto, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
+                   for o in ofertas_oficina):
+                continue  # La oficina ya preparó esa petición y aparece como Enviada en su seguimiento.
+            puntos = _coincidencia_producto(texto, nombre)
+            if puntos:
+                candidatos.append((puntos, r))
+        # La petición y la entrega pueden registrarse en la misma visita.
+        actual = registro
+        estado_actual = PEDIDA_ANTIGUOS.get(actual.get('ESTADO_OPERACION', ''), actual.get('ESTADO_OPERACION', ''))
+        texto_actual = ' '.join((actual.get('PRODUCTOS', ''), actual.get('NECESIDADES', '')))
+        oficina_actual = any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= actual['FECHA']
+                             and _coincidencia_producto(texto_actual, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
+                             for o in ofertas_oficina)
+        if (actual.get('OFERTA') == OFERTA_SI and actual['ID'] not in usados
+                and estado_actual in ('', 'ELABORAR') and not oficina_actual):
+            puntos = _coincidencia_producto(texto_actual, nombre)
+            if puntos:
+                candidatos.append((puntos, actual))
+        candidatos.sort(key=lambda x: x[0], reverse=True)
+        if not candidatos or (len(candidatos) > 1 and abs(candidatos[0][0] - candidatos[1][0]) < .02):
+            continue
+        pedido = candidatos[0][1]
+        clave_pedido = next((k for k in claves if actividad.obtener(k, pedido['ID'])), None)
+        if not clave_pedido:
+            continue
+        cambios = {'ESTADO_OPERACION': 'ENTREGADA', 'OFERTA_ENTREGADA_ID': entrega.get('id', ''),
+                   'OFERTA_ENTREGADA': nombre, 'OFERTA_ENTREGADA_FECHA': registro['FECHA'],
+                   'OFERTA_ENTREGADA_EN_ID': registro['ID']}
+        if pedido['ID'] != registro['ID']:
+            actividad.actualizar(clave_pedido, s.nombre, pedido['ID'], cambios, accion='OFERTA GENÉRICA ENTREGADA')
+        else:
+            actividad.actualizar(clave_pedido, s.nombre, pedido['ID'], {'ESTADO_OPERACION': 'ENTREGADA',
+                'OFERTA_ENTREGADA_FECHA': registro['FECHA'], 'OFERTA_ENTREGADA_EN_ID': registro['ID']}, accion='OFERTA GENÉRICA ENTREGADA')
+        usados.add(pedido['ID'])
+        enlazados.append(pedido['ID'])
+    if enlazados:
+        actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {
+            'OFERTAS_PEDIDAS_IDS': json.dumps(enlazados), 'OFERTA_PEDIDA_ID': enlazados[0]}, accion='VÍNCULOS OFERTAS ENTREGADAS')
+    return enlazados
 
 
 def _deshacer_entrega_generica(anterior, registro, s, clave_entrega):
-    """Si se quita una entrega de una visita, reabre su solicitud y quita el vínculo."""
-    anterior_entrega = (anterior.get('OFERTA_ENTREGADA_ID', ''), anterior.get('OFERTA_ENTREGADA', ''))
-    nueva_entrega = (registro.get('OFERTA_ENTREGADA_ID', ''), registro.get('OFERTA_ENTREGADA', ''))
-    if not anterior.get('OFERTA_ENTREGADA') or anterior_entrega == nueva_entrega:
+    """Si cambian las ofertas entregadas, reabre las solicitudes que enlazaba la versión anterior."""
+    anteriores = _entregas_actividad(anterior)
+    actuales = _entregas_actividad(registro)
+    if anteriores == actuales:
         return
-    pedido_id = anterior.get('OFERTA_PEDIDA_ID') or (anterior['ID'] if anterior.get('ESTADO_OPERACION') == 'ENTREGADA' else '')
-    if not pedido_id:
-        return
+    try:
+        ids = json.loads(anterior.get('OFERTAS_PEDIDAS_IDS') or '[]')
+    except (TypeError, ValueError):
+        ids = []
+    if not ids and anterior.get('OFERTA_PEDIDA_ID'):
+        ids = [anterior['OFERTA_PEDIDA_ID']]
+    if not ids and anterior.get('ESTADO_OPERACION') == 'ENTREGADA' and not registro.get('OFERTA_ENTREGADA'):
+        actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'ESTADO_OPERACION': ''}, accion='REABRIR SOLICITUD DE OFERTA')
     claves = list(USUARIOS)
-    clave_pedido = next((k for k in claves if actividad.obtener(k, pedido_id)), None)
-    if not clave_pedido:
-        return
-    cambios = {'ESTADO_OPERACION': '', 'OFERTA_ENTREGADA_ID': '', 'OFERTA_ENTREGADA': '',
-               'OFERTA_ENTREGADA_FECHA': '', 'OFERTA_ENTREGADA_EN_ID': ''}
-    actividad.actualizar(clave_pedido, s.nombre, pedido_id, cambios, accion='REABRIR SOLICITUD DE OFERTA')
-    actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'OFERTA_PEDIDA_ID': ''}, accion='QUITAR VÍNCULO DE OFERTA')
+    for pedido_id in ids:
+        clave_pedido = next((k for k in claves if actividad.obtener(k, pedido_id)), None)
+        if not clave_pedido:
+            continue
+        if pedido_id == registro['ID']:
+            actividad.actualizar(clave_pedido, s.nombre, pedido_id, {'ESTADO_OPERACION': ''}, accion='REABRIR SOLICITUD DE OFERTA')
+        else:
+            actividad.actualizar(clave_pedido, s.nombre, pedido_id, {'ESTADO_OPERACION': '', 'OFERTA_ENTREGADA_ID': '',
+                'OFERTA_ENTREGADA': '', 'OFERTA_ENTREGADA_FECHA': '', 'OFERTA_ENTREGADA_EN_ID': ''}, accion='REABRIR SOLICITUD DE OFERTA')
+    actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'OFERTAS_PEDIDAS_IDS': '[]', 'OFERTA_PEDIDA_ID': ''}, accion='QUITAR VÍNCULOS DE OFERTA')
 
 
 @router.post('/actividad')
@@ -531,7 +581,7 @@ def crear_actividad(reg: Registro, s: Sesion = Depends(sesion_actual)):
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
-        _validar_oferta_entregada(d)
+        _validar_ofertas_entregadas(d)
         registro = _comprobar_y_guardar(s, s.clave, d, confirmar_solape=reg.confirmar_solape, cerrar=reg.cerrar, historico=reg.historico)
         _conciliar_oferta_generica(registro, s)
         return {'registro': registro, 'aviso_oferta': registro.pop('_aviso_oferta', None)}
@@ -557,7 +607,7 @@ def editar_actividad(id_registro: str, reg: Registro, s: Sesion = Depends(sesion
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
-        _validar_oferta_entregada(d)
+        _validar_ofertas_entregadas(d)
         registro = _comprobar_y_guardar(s, clave, d, id_registro, reg.confirmar_solape, reg.cerrar, r['ESTADO'], previo=r, historico=reg.historico)
         _deshacer_entrega_generica(r, registro, s, clave)
         _conciliar_oferta_generica(registro, s)

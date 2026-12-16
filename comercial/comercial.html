@@ -1666,35 +1666,64 @@ function htmlOfertaForm(r) {
 }
 let OFERTAS_GENERICAS = null, PROMESA_CATALOGO = null;
 function htmlOfertaEntregada(r) {
-  const si = !!(r.OFERTA_ENTREGADA_ID || r.OFERTA_ENTREGADA);
-  const id = r.OFERTA_ENTREGADA_ID || (r.OFERTA_ENTREGADA ? 'MANUAL' : '');
+  if (!Array.isArray(FORM.ofertasEntregadas)) {
+    try { FORM.ofertasEntregadas = JSON.parse(r.OFERTAS_ENTREGADAS || '[]'); } catch (_) { FORM.ofertasEntregadas = []; }
+    if (!FORM.ofertasEntregadas.length && r.OFERTA_ENTREGADA)
+      FORM.ofertasEntregadas = [{id: r.OFERTA_ENTREGADA_ID || '', nombre: r.OFERTA_ENTREGADA}];
+  }
+  const si = FORM.ofertasEntregadas.length > 0;
   return `<div style="border-top:1px solid var(--line); margin-top:14px; padding-top:10px;">
     <label>¿Oferta entregada?</label>
     <select id="f-OFERTA_ENTREGADA" onchange="cambioOfertaEntregada(this.value)"><option value="NO" ${si ? '' : 'selected'}>No</option><option value="SI" ${si ? 'selected' : ''}>Sí</option></select>
     <div id="f-entregada-det" style="display:${si ? 'block' : 'none'};">
-      <label>Oferta o tarifa entregada</label>
+      <label>Ofertas o tarifas entregadas</label>
       <select id="f-OFERTA_ENTREGADA_ID" onchange="cambioOfertaCatalogo(this.value)"><option value="">Cargando catálogo…</option></select>
-      <div id="f-entregada-manual" style="display:${id === 'MANUAL' ? 'block' : 'none'};"><label>Nombre de la nueva oferta</label><input id="f-OFERTA_ENTREGADA_MANUAL" maxlength="180" value="${esc(id === 'MANUAL' ? r.OFERTA_ENTREGADA : '')}" placeholder="Escribe qué oferta o tarifa entregaste"></div>
+      <div id="f-entregada-manual" style="display:none;"><label>Nombre de la nueva oferta</label><input id="f-OFERTA_ENTREGADA_MANUAL" maxlength="180" placeholder="Escribe qué oferta o tarifa entregaste"></div>
+      <button class="btn btn-ghost btn-sm" type="button" style="margin-top:8px;" onclick="anadirOfertaEntregada()">Añadir oferta</button>
+      <div id="f-entregadas-lista" style="margin-top:8px;">${htmlListaOfertasEntregadas()}</div>
       <div class="t-small" style="margin-top:5px;">Las ofertas marcadas «Revisar vigencia» aparecen con aviso. Comprueba el PDF antes de cotizar.</div>
     </div>
   </div>`;
 }
 function cambioOfertaEntregada(v) {
+  if (v !== 'SI' && FORM) { FORM.ofertasEntregadas = []; const lista = document.getElementById('f-entregadas-lista'); if (lista) lista.innerHTML = ''; }
   const caja = document.getElementById('f-entregada-det'); if (caja) caja.style.display = v === 'SI' ? 'block' : 'none';
 }
 function cambioOfertaCatalogo(v) {
   const caja = document.getElementById('f-entregada-manual'); if (caja) caja.style.display = v === 'MANUAL' ? 'block' : 'none';
 }
+function htmlListaOfertasEntregadas() {
+  return (FORM?.ofertasEntregadas || []).map((o, i) => `<div class="card" style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin:5px 0;">
+    <span style="flex:1;">${esc(o.nombre)}</span><button class="btn btn-ghost btn-sm" type="button" onclick="quitarOfertaEntregada(${i})">Quitar</button></div>`).join('');
+}
+function anadirOfertaEntregada() {
+  const sel = document.getElementById('f-OFERTA_ENTREGADA_ID');
+  const id = sel?.value || '';
+  let oferta;
+  if (id === 'MANUAL') oferta = {id: '', nombre: document.getElementById('f-OFERTA_ENTREGADA_MANUAL')?.value.trim() || ''};
+  else oferta = (OFERTAS_GENERICAS || []).find(o => o.id === id);
+  if (!oferta?.nombre) { appAlert('Selecciona una oferta o escribe el nombre de la nueva.', {type:'error'}); return; }
+  FORM.ofertasEntregadas = FORM.ofertasEntregadas || [];
+  const clave = x => x.id || String(x.nombre).toLocaleLowerCase();
+  if (!FORM.ofertasEntregadas.some(x => clave(x) === clave(oferta))) FORM.ofertasEntregadas.push({id: oferta.id || '', nombre: oferta.nombre});
+  const no = document.getElementById('f-OFERTA_ENTREGADA'); if (no) no.value = 'SI';
+  const manual = document.getElementById('f-OFERTA_ENTREGADA_MANUAL'); if (manual) manual.value = '';
+  if (sel) sel.value = '';
+  cambioOfertaEntregada('SI'); cambioOfertaCatalogo('');
+  const lista = document.getElementById('f-entregadas-lista'); if (lista) lista.innerHTML = htmlListaOfertasEntregadas();
+}
+function quitarOfertaEntregada(i) {
+  FORM.ofertasEntregadas.splice(i, 1);
+  const lista = document.getElementById('f-entregadas-lista'); if (lista) lista.innerHTML = htmlListaOfertasEntregadas();
+  if (!FORM.ofertasEntregadas.length) { const no = document.getElementById('f-OFERTA_ENTREGADA'); if (no) no.value = 'NO'; cambioOfertaEntregada('NO'); }
+}
 async function cargarCatalogoOfertas() {
   if (!OFERTAS_GENERICAS && !PROMESA_CATALOGO) PROMESA_CATALOGO = api('/ofertas-genericas').then(x => OFERTAS_GENERICAS = x.ofertas || []).catch(() => OFERTAS_GENERICAS = []);
   if (PROMESA_CATALOGO) await PROMESA_CATALOGO;
   const sel = document.getElementById('f-OFERTA_ENTREGADA_ID'); if (!sel) return;
-  const previo = sel.dataset.actual || sel.value || FORM?.registro?.OFERTA_ENTREGADA_ID || (FORM?.registro?.OFERTA_ENTREGADA ? 'MANUAL' : '');
   sel.innerHTML = '<option value="">— Selecciona una oferta —</option>' + (OFERTAS_GENERICAS || []).map(o =>
     `<option value="${esc(o.id)}">${esc(o.nombre)}${o.estado === 'REVISAR' ? ' · REVISAR VIGENCIA' : ''}</option>`).join('') + '<option value="MANUAL">＋ Añadir una nueva</option>';
-  if (previo && [...sel.options].some(o => o.value === previo)) sel.value = previo;
-  else if (FORM?.registro?.OFERTA_ENTREGADA && !FORM.registro.OFERTA_ENTREGADA_ID) sel.value = 'MANUAL';
-  cambioOfertaCatalogo(sel.value);
+  cambioOfertaCatalogo('');
 }
 function marcarLineaOferta(v) {
   // «SAT» a secas: se elige luego qué (si ya había uno de SAT, se mantiene).
@@ -1791,11 +1820,11 @@ function leerFormulario() {
   const d = {TIPO: FORM.tipo, COD_CLIENTE: FORM.cliente ? FORM.cliente.codigo : '', CLIENTE: FORM.cliente ? FORM.cliente.nombre : '',
              POBLACION: FORM.cliente ? FORM.cliente.poblacion : ''};
   ['FECHA','HORA_INICIO','HORA_FIN','DESCRIPCION','RESULTADO','OBSERVACIONES'].forEach(k => d[k] = val(k));
-  const entregada = val('OFERTA_ENTREGADA') === 'SI';
-  const ofertaId = entregada ? val('OFERTA_ENTREGADA_ID') : '';
-  d.OFERTA_ENTREGADA_ID = ofertaId;
-  d.OFERTA_ENTREGADA = !entregada ? '' : ofertaId === 'MANUAL' ? val('OFERTA_ENTREGADA_MANUAL') : ((OFERTAS_GENERICAS || []).find(o => o.id === ofertaId) || {}).nombre || '';
-  d.OFERTA_ENTREGADA_FECHA = entregada ? d.FECHA : '';
+  const ofertasEntregadas = val('OFERTA_ENTREGADA') === 'SI' ? (FORM.ofertasEntregadas || []) : [];
+  d.OFERTAS_ENTREGADAS = JSON.stringify(ofertasEntregadas);
+  d.OFERTA_ENTREGADA_ID = ofertasEntregadas[0]?.id || '';
+  d.OFERTA_ENTREGADA = ofertasEntregadas.map(o => o.nombre).join(' · ');
+  d.OFERTA_ENTREGADA_FECHA = ofertasEntregadas.length ? d.FECHA : '';
   d.OFERTA = FORM.oferta || '';
   // Lo que se haya quedado escrito en el buscador sin añadir también cuenta como un producto más.
   const escrito = (document.getElementById('f-oferta-buscar')?.value || '').trim().replace(/\s+/g, ' ').replace(/\s*\|\s*/g, ' / ');
@@ -1844,8 +1873,8 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
   const d = leerFormulario();
   if (!d.CLIENTE) { await aviso('Elige el cliente.', 'error'); return {ok: false, error: 'Falta el cliente.'}; }
   if (FORM.tipo === 'VISITA' && document.getElementById('f-OFERTA_ENTREGADA')?.value === 'SI' && !d.OFERTA_ENTREGADA) {
-    await aviso('Selecciona una oferta del catálogo o escribe el nombre de la nueva.', 'error');
-    return {ok: false, error: 'Falta seleccionar o escribir la oferta entregada.'};
+    await aviso('Añade al menos una oferta del catálogo o escribe el nombre de una nueva.', 'error');
+    return {ok: false, error: 'Falta añadir alguna oferta entregada.'};
   }
   if (FORM.tipo === 'LLAMADA') {
     // Una llamada se guarda de una vez: tiene que llevar todo lo obligatorio.
