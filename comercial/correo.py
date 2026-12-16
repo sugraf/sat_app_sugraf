@@ -16,6 +16,9 @@ REMITENTE = 'sugraf.digitalhub@gmail.com'
 DESTINOS_PRECIOS = ['lucia@sugraf.es', 'carolina@sugraf.es']
 # Quién recibe los pedidos que mandan los comerciales desde la pestaña «Pedidos».
 DESTINOS_PEDIDOS = ['carolina@sugraf.es']
+# Avisos cuando un comercial marca manualmente como comprada una oferta de la oficina.
+DESTINOS_COMPRA_CONSUMIBLES = ['carolina@sugraf.es', 'lucia@sugraf.es']
+DESTINOS_COMPRA_MAQUINARIA = ['lucia@sugraf.es']
 # Presupuestos solicitados en visitas o llamadas («¿Presupuesto solicitado?» = Sí).
 DESTINOS_PRESUPUESTOS = ['lucia@sugraf.es']
 # Solicitudes de SAT (precio de pieza, aviso técnico...) apuntadas en visitas o llamadas: van a Laura.
@@ -124,6 +127,31 @@ def _detalle_pedido(p):
     if p.get('contacto'):
         lineas += ['', f"Persona de contacto: {p['contacto']}"]
     return lineas
+
+
+def compra_oferta_oficina(comercial, oferta, productos):
+    """Avisa cuando el comercial marca manualmente productos de una oferta de oficina como comprados."""
+    tipo = oferta.get('tipo') or ''
+    if tipo == 'Consumibles':
+        destinos = DESTINOS_COMPRA_CONSUMIBLES
+    elif tipo == 'Maquinaria':
+        destinos = DESTINOS_COMPRA_MAQUINARIA
+    else:
+        return (False, f"Tipo de oferta no reconocido: {tipo or 'sin indicar'}"), []
+    asunto = f"Oferta comprada · {oferta.get('cliente', '')} · {tipo} ({comercial})"
+    lineas = [
+        f"{comercial} ha marcado como comprada una oferta de la oficina.",
+        '',
+        f"Cliente:       {oferta.get('cliente', '')}" + (f" (código {oferta['codigo']})" if oferta.get('codigo') else ''),
+        f"Tipo:          {tipo}",
+        f"Oferta:        {oferta.get('numero', '')} · fecha {oferta.get('fecha', '')}",
+    ]
+    if oferta.get('categoria'):
+        lineas.append(f"Categoría:     {oferta['categoria']}")
+    lineas += ['', 'Productos marcados como comprados:']
+    lineas += [f'- {p}' for p in productos] or ['- (sin indicar)']
+    lineas += ['', 'Es un aviso automático de la app comercial.']
+    return enviar(destinos, asunto, '\n'.join(lineas)), destinos
 
 
 def presupuesto_solicitado(comercial, d, productos, cambio=False):

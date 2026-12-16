@@ -27,7 +27,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from comercial import actividad, analisis, control, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
+from comercial import actividad, analisis, control, correo, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
 from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales, comprobar_clave,  # noqa: E402
                                 crear_token, normalizar, sesion_actual)
 
@@ -2043,9 +2043,30 @@ class ProductosOferta(BaseModel):
 
 @router.post('/ofertas/{id_oferta}/productos')
 def marcar_productos_oferta(id_oferta: str, d: ProductosOferta, s: Sesion = Depends(sesion_actual)):
-    """Marca a mano qué productos de una oferta de la oficina ha comprado el cliente (solo esos pasan a «Compra»)."""
+    """Marca productos comprados y avisa por correo al marcar manualmente una compra nueva."""
     try:
-        return {'seguimiento': ofertas.marcar_lineas(id_oferta, [k[:300] for k in d.claves][:80], d.estado.upper(), s.nombre, actividad.ahora())}
+        claves = [k[:300] for k in d.claves][:80]
+        estado = d.estado.upper()
+        previo = ofertas.seguimiento().get(id_oferta, {})
+        marcas_previas = previo.get('lineas') if isinstance(previo.get('lineas'), dict) else {}
+        compras_nuevas = [k for k in claves if estado == ofertas.COMPRA and (marcas_previas.get(k) or {}).get('estado') != ofertas.COMPRA]
+        seguimiento = ofertas.marcar_lineas(id_oferta, claves, estado, s.nombre, actividad.ahora())
+        respuesta = {'seguimiento': seguimiento}
+        if compras_nuevas:
+            ok, error, destinos = False, '', []
+            try:
+                lista, _ = ofertas.leer_ofertas()
+                oferta = next((o for o in lista if o['id'] == id_oferta), None)
+                if not oferta:
+                    error = 'No se encontró la oferta de origen para preparar el aviso.'
+                else:
+                    claves_oferta = {ofertas.clave_linea(l): l.get('producto') or l.get('texto') for l in oferta['lineas']}
+                    productos = [claves_oferta[k] for k in compras_nuevas if k in claves_oferta]
+                    (ok, error), destinos = correo.compra_oferta_oficina(s.nombre, oferta, productos)
+            except Exception as e:
+                error = str(e)
+            respuesta.update(correo=ok, correo_error=error or '', destinos=destinos)
+        return respuesta
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

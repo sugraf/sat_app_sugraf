@@ -2845,7 +2845,14 @@ async function marcarProductoOferta(idx, indices, estado) {
   const claves = indices.map(i => (o.lineas[i] || {}).clave).filter(Boolean);
   if (!claves.length) return;
   const ok = await conCarga(() => api(`/ofertas/${encodeURIComponent(o.id)}/productos`, {method: 'POST', body: JSON.stringify({claves, estado})}));
-  if (ok) refrescarSeg();
+  if (ok) {
+    if (estado === 'COMPRA' && ok.correo === false) {
+      await appAlert(`Compra marcada, pero no se pudo enviar el aviso${ok.destinos?.length ? ` a ${ok.destinos.join(', ')}` : ''}: ${ok.correo_error || 'error desconocido'}.`, {type: 'error'});
+    } else if (estado === 'COMPRA' && ok.correo) {
+      await appAlert(`Compra marcada. Aviso enviado a ${ok.destinos.join(', ')}.`, {type: 'success'});
+    }
+    refrescarSeg();
+  }
 }
 async function cargarSeguimientoHoy(com) {
   const el = document.getElementById('hoy-seguimiento');
