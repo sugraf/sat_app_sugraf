@@ -15,6 +15,7 @@ ficheros en Drive: la app vuelve a leer la carpeta cada pocos minutos.
   Solo a ficheros de esta carpeta: nunca a otros de Drive.
 """
 import io
+import os
 import re
 import threading
 import time
@@ -25,6 +26,8 @@ from comercial import almacen
 
 NOMBRE_CARPETA = 'Documentos'
 ORDEN_SECCIONES = ['tarifas', 'ofertas especiales', 'catalogos']
+CARPETAS_EXCLUIDAS = {'precios_no aparecer en documentos'}
+ARCHIVOS_EXCLUIDOS = {'catalogo_ofertas_genericas.xlsx'}
 EXTENSIONES = ('.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx')
 MIME_GOOGLE = {   # Documentos, hojas y presentaciones de Google: se exportan a PDF
     'application/vnd.google-apps.document', 'application/vnd.google-apps.spreadsheet', 'application/vnd.google-apps.presentation'}
@@ -92,8 +95,12 @@ def _leer(drive, id_carpeta, nombre, ruta, ficheros, profundidad=0):
     carpeta = {'id': id_carpeta, 'nombre': _titulo(nombre), 'carpetas': [], 'documentos': []}
     for f in _hijos(drive, id_carpeta):
         if f['mimeType'] == almacen.MIME_CARPETA:
+            if _sin_tildes(f['name']) in CARPETAS_EXCLUIDAS:
+                continue
             if profundidad < 6:
                 carpeta['carpetas'].append(_leer(drive, f['id'], f['name'], ruta + [_titulo(f['name'])], ficheros, profundidad + 1))
+            continue
+        if _sin_tildes(f['name']) in ARCHIVOS_EXCLUIDOS:
             continue
         google = f['mimeType'] in MIME_GOOGLE
         if not google and not f['name'].lower().endswith(EXTENSIONES):
@@ -160,6 +167,33 @@ def contenido(doc):
     while not terminado:
         _, terminado = descarga.next_chunk()
     return fh.getvalue()
+
+
+def contenido_interno(partes):
+    """Lee un fichero bajo Documentos sin publicarlo en el listado comercial.
+
+    `partes` incluye subcarpetas y nombre del fichero, por ejemplo
+    ['Precios_no aparecer en documentos', 'Precios_vinilo_corte.xlsx'].
+    """
+    partes = list(partes)
+    if not partes:
+        return None
+    base = almacen._local_dir()
+    if base:
+        ruta = os.path.join(base, NOMBRE_CARPETA, *partes)
+        return open(ruta, 'rb').read() if os.path.isfile(ruta) else None
+    drive = almacen._drive()
+    padre = _carpeta_documentos(drive)
+    for sub in partes[:-1]:
+        encontrado = next((f for f in _hijos(drive, padre) if f['name'] == sub and f['mimeType'] == almacen.MIME_CARPETA), None)
+        if not encontrado:
+            return None
+        padre = encontrado['id']
+    f = next((x for x in _hijos(drive, padre) if x['name'] == partes[-1]), None)
+    if not f:
+        return None
+    doc = {'id': f['id'], 'google': f['mimeType'] in MIME_GOOGLE, 'tamano': int(f.get('size') or 0)}
+    return contenido(doc)
 
 
 def trozo(doc, parte):

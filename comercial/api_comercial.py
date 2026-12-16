@@ -12,10 +12,15 @@
 """
 import os
 import sys
+import io
+import re
+import threading
+import time
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
+import pandas as pd
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -330,6 +335,188 @@ def _comprobar_y_guardar(s, clave, d, id_registro=None, confirmar_solape=False, 
     return registro
 
 
+CATALOGO_GENERICAS = 'Catalogo_ofertas_genericas.xlsx'
+RUTA_CATALOGO_GENERICAS = [CATALOGO_GENERICAS]
+
+
+def _catalogo_ofertas_genericas():
+    """Lee el catálogo compartido desde Documentos; los PDF siguen siendo la fuente de precio."""
+    datos = documentos.contenido_interno(RUTA_CATALOGO_GENERICAS)
+    if not datos:
+        return []
+    # El libro incluye título y nota en las primeras tres filas; la cabecera de datos es la fila 4.
+    df = pd.read_excel(io.BytesIO(datos), sheet_name='Catálogo', header=3, dtype=str, keep_default_na=False)
+    resultado = []
+    for r in df.to_dict('records'):
+        if not r.get('ID') or not r.get('Nombre para el selector'):
+            continue
+        periodo = r.get('Fecha documento / periodo', '').strip()
+        estado = r.get('Estado', '').strip().upper()
+        # A tarifa anual deja de ofrecerse como vigente cuando cambia el año, aunque el Excel no se actualice.
+        if estado == 'VIGENTE' and '2026' in periodo and date.today().year > 2026:
+            estado = 'REVISAR'
+        resultado.append({
+            'id': r.get('ID', '').strip(), 'nombre': r.get('Nombre para el selector', '').strip(),
+            'seccion': r.get('Sección', '').strip(), 'fecha': periodo, 'estado': estado,
+            'resumen': r.get('Resumen de precios o condiciones', '').strip(), 'pdf': r.get('PDF de origen', '').strip(),
+        })
+    return resultado
+
+
+_cache_vinilo = {'t': 0, 'filas': []}
+_lock_vinilo = threading.Lock()
+
+
+def _precios_vinilo_corte(q):
+    """Tarifa de venta del Excel interno; nunca devuelve columnas de coste."""
+    from openpyxl import load_workbook
+    with _lock_vinilo:
+        if time.time() - _cache_vinilo['t'] > 300:
+            datos = documentos.contenido_interno(['Precios_no aparecer en documentos', 'Precios_vinilo_corte.xlsx'])
+            filas = []
+            if datos:
+                wb = load_workbook(io.BytesIO(datos), read_only=True, data_only=True)
+                try:
+                    ws = wb['Tarifa'] if 'Tarifa' in wb.sheetnames else wb.active
+                    valores = list(ws.iter_rows(values_only=True))
+                    bobina_m = ws['B5'].value or 50
+                    cabecera = next((i for i, fila in enumerate(valores) if fila and str(fila[0]).strip() == 'Marca'), None)
+                    if cabecera is not None:
+                        for fila in valores[cabecera + 1:]:
+                            if len(fila) < 12 or not fila[0] or not fila[1]:
+                                continue
+                            filas.append({
+                                'marca': str(fila[0]).strip(), 'referencia': str(fila[1]).strip(),
+                                'acabado': str(fila[2] or '').strip(), 'ancho_m': fila[3], 'bobina_m': bobina_m,
+                                'zaragoza': {'m2': fila[6], 'bobina': fila[7], 'metro_lineal': fila[8]},
+                                'fuera_zaragoza': {'m2': fila[9], 'bobina': fila[10], 'metro_lineal': fila[11]},
+                                '_buscar': normalizar('tarifa vinilo de corte ' + ' '.join(str(fila[i] or '') for i in (0, 1, 2))),
+                            })
+                finally:
+                    wb.close()
+            _cache_vinilo.update(t=time.time(), filas=filas)
+        filas = _cache_vinilo['filas']
+    palabras = [p for p in normalizar(q).split() if p not in {'de', 'del', 'la', 'el', 'y', 'tarifa', 'precios'}]
+    return [{k: v for k, v in f.items() if not k.startswith('_')} for f in filas if all(p in f['_buscar'] for p in palabras)]
+
+
+@router.get('/ofertas-genericas')
+def ver_ofertas_genericas(s: Sesion = Depends(sesion_actual)):
+    try:
+        return {'ofertas': [o for o in _catalogo_ofertas_genericas() if o['estado'] != 'CADUCADA']}
+    except Exception as e:
+        _error(e)
+
+
+def _tokens_oferta(texto):
+    from comercial.usuarios import normalizar as _normalizar
+    ignorar = {'para','con','sin','del','las','los','una','por','oferta','especial','compra','desde','hasta','ud','uds','unidad','unidades','precio','metros','metro','mm','cm'}
+    return {t for t in re.sub(r'[^a-z0-9]+', ' ', _normalizar(str(texto or '')).lower()).split() if len(t) >= 3 and t not in ignorar}
+
+
+def _coincidencia_producto(pedido, oferta):
+    a, b = _tokens_oferta(pedido), _tokens_oferta(oferta)
+    if not a or not b:
+        return 0
+    n = len(a & b)
+    if n >= 2 and n / min(len(a), len(b)) >= .60:
+        return n / max(len(a), len(b))
+    return 0
+
+
+def _validar_oferta_entregada(d):
+    if not d.get('OFERTA_ENTREGADA_ID') and not d.get('OFERTA_ENTREGADA'):
+        return
+    if d.get('TIPO') != 'VISITA':
+        raise HTTPException(status_code=400, detail='La oferta entregada se registra en una visita.')
+    identificador = d.get('OFERTA_ENTREGADA_ID', '')
+    nombre = d.get('OFERTA_ENTREGADA', '').strip()
+    if identificador == 'MANUAL':
+        if not nombre:
+            raise HTTPException(status_code=400, detail='Escribe el nombre de la oferta entregada.')
+        d['OFERTA_ENTREGADA_ID'] = ''
+        return
+    if identificador:
+        fila = next((o for o in _catalogo_ofertas_genericas() if o['id'] == identificador and o['estado'] != 'CADUCADA'), None)
+        if not fila:
+            raise HTTPException(status_code=400, detail='La oferta ya no está disponible en el catálogo. Actualiza la pantalla.')
+        d['OFERTA_ENTREGADA'] = fila['nombre']
+        d['OFERTA_ENTREGADA_FECHA'] = d.get('FECHA', '')
+
+
+def _conciliar_oferta_generica(registro, s):
+    """Marca como entregada solo una petición abierta cuyo producto encaje con lo entregado."""
+    nombre = str(registro.get('OFERTA_ENTREGADA', '')).strip()
+    if registro.get('TIPO') != 'VISITA' or registro.get('ESTADO') != actividad.REGISTRADA or not nombre or not registro.get('COD_CLIENTE'):
+        return None
+    principal = pirineos.principal(registro['COD_CLIENTE'])
+    candidatos = []
+    claves = list(USUARIOS)
+    try:
+        ofertas_oficina, _ = ofertas.leer_ofertas()
+    except Exception:
+        ofertas_oficina = []
+    for r in actividad.listar(claves):
+        estado_manual = PEDIDA_ANTIGUOS.get(r.get('ESTADO_OPERACION', ''), r.get('ESTADO_OPERACION', ''))
+        if (r['ID'] == registro['ID'] or r['TIPO'] not in ('VISITA', 'LLAMADA') or r['OFERTA'] != OFERTA_SI
+                or r['ESTADO'] != actividad.REGISTRADA or r['OFERTA_ENTREGADA']
+                or estado_manual not in ('', 'ELABORAR')
+                or not r['COD_CLIENTE'] or pirineos.principal(r['COD_CLIENTE']) != principal
+                or r['FECHA'] > registro['FECHA']):
+            continue
+        texto = ' '.join((r.get('PRODUCTOS', ''), r.get('NECESIDADES', '')))
+        if any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= r['FECHA']
+               and _coincidencia_producto(texto, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
+               for o in ofertas_oficina):
+            continue  # La oficina ya preparó esa petición y aparece como Enviada en su seguimiento.
+        puntos = _coincidencia_producto(texto, nombre)
+        if puntos:
+            candidatos.append((puntos, r))
+    # Añade el mismo registro si la petición y la entrega se han producido en la visita actual.
+    estado_actual = PEDIDA_ANTIGUOS.get(registro.get('ESTADO_OPERACION', ''), registro.get('ESTADO_OPERACION', ''))
+    texto_actual = ' '.join((registro.get('PRODUCTOS', ''), registro.get('NECESIDADES', '')))
+    oficina_actual = any(o.get('codigo') and pirineos.principal(o['codigo']) == principal and o['fecha'] >= registro['FECHA']
+                         and _coincidencia_producto(texto_actual, ' '.join(l.get('producto') or l.get('texto', '') for l in o.get('lineas', [])))
+                         for o in ofertas_oficina)
+    if registro.get('OFERTA') == OFERTA_SI and estado_actual in ('', 'ELABORAR') and not oficina_actual:
+        puntos = _coincidencia_producto(texto_actual, nombre)
+        if puntos:
+            candidatos.append((puntos, registro))
+    candidatos.sort(key=lambda x: x[0], reverse=True)
+    if not candidatos or (len(candidatos) > 1 and abs(candidatos[0][0] - candidatos[1][0]) < .02):
+        return None
+    _, pedido = candidatos[0]
+    clave = next((k for k in claves if actividad.obtener(k, pedido['ID'])), None)
+    clave_entrega = next((k for k in claves if actividad.obtener(k, registro['ID'])), None)
+    if not clave or not clave_entrega:
+        return None
+    cambios = {'ESTADO_OPERACION': 'ENTREGADA', 'OFERTA_ENTREGADA': nombre,
+               'OFERTA_ENTREGADA_ID': registro.get('OFERTA_ENTREGADA_ID', ''),
+               'OFERTA_ENTREGADA_FECHA': registro['FECHA'], 'OFERTA_ENTREGADA_EN_ID': registro['ID']}
+    actividad.actualizar(clave, s.nombre, pedido['ID'], cambios, accion='OFERTA GENÉRICA ENTREGADA')
+    actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'OFERTA_PEDIDA_ID': pedido['ID']}, accion='VÍNCULO OFERTA ENTREGADA')
+    return pedido['ID']
+
+
+def _deshacer_entrega_generica(anterior, registro, s, clave_entrega):
+    """Si se quita una entrega de una visita, reabre su solicitud y quita el vínculo."""
+    anterior_entrega = (anterior.get('OFERTA_ENTREGADA_ID', ''), anterior.get('OFERTA_ENTREGADA', ''))
+    nueva_entrega = (registro.get('OFERTA_ENTREGADA_ID', ''), registro.get('OFERTA_ENTREGADA', ''))
+    if not anterior.get('OFERTA_ENTREGADA') or anterior_entrega == nueva_entrega:
+        return
+    pedido_id = anterior.get('OFERTA_PEDIDA_ID') or (anterior['ID'] if anterior.get('ESTADO_OPERACION') == 'ENTREGADA' else '')
+    if not pedido_id:
+        return
+    claves = list(USUARIOS)
+    clave_pedido = next((k for k in claves if actividad.obtener(k, pedido_id)), None)
+    if not clave_pedido:
+        return
+    cambios = {'ESTADO_OPERACION': '', 'OFERTA_ENTREGADA_ID': '', 'OFERTA_ENTREGADA': '',
+               'OFERTA_ENTREGADA_FECHA': '', 'OFERTA_ENTREGADA_EN_ID': ''}
+    actividad.actualizar(clave_pedido, s.nombre, pedido_id, cambios, accion='REABRIR SOLICITUD DE OFERTA')
+    actividad.actualizar(clave_entrega, s.nombre, registro['ID'], {'OFERTA_PEDIDA_ID': ''}, accion='QUITAR VÍNCULO DE OFERTA')
+
+
 @router.post('/actividad')
 def crear_actividad(reg: Registro, s: Sesion = Depends(sesion_actual)):
     try:
@@ -344,7 +531,9 @@ def crear_actividad(reg: Registro, s: Sesion = Depends(sesion_actual)):
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
+        _validar_oferta_entregada(d)
         registro = _comprobar_y_guardar(s, s.clave, d, confirmar_solape=reg.confirmar_solape, cerrar=reg.cerrar, historico=reg.historico)
+        _conciliar_oferta_generica(registro, s)
         return {'registro': registro, 'aviso_oferta': registro.pop('_aviso_oferta', None)}
     except Exception as e:
         _error(e)
@@ -368,7 +557,10 @@ def editar_actividad(id_registro: str, reg: Registro, s: Sesion = Depends(sesion
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
+        _validar_oferta_entregada(d)
         registro = _comprobar_y_guardar(s, clave, d, id_registro, reg.confirmar_solape, reg.cerrar, r['ESTADO'], previo=r, historico=reg.historico)
+        _deshacer_entrega_generica(r, registro, s, clave)
+        _conciliar_oferta_generica(registro, s)
         return {'registro': registro, 'aviso_oferta': registro.pop('_aviso_oferta', None)}
     except Exception as e:
         _error(e)
@@ -870,11 +1062,11 @@ def _margen(precio, coste):
 
 
 @router.get('/articulos')
-def buscar_articulos(q: str = '', cliente: str = '', limite: int = 40, s: Sesion = Depends(sesion_actual)):
+def buscar_articulos(q: str = '', cliente: str = '', limite: int = 40, incluir_sin_stock: bool = False, s: Sesion = Depends(sesion_actual)):
     try:
         palabras = normalizar(q).split()
         if not palabras:
-            return {'articulos': [], 'total': 0}
+            return {'articulos': [], 'tarifas_vinilo': [], 'total': 0}
         arts = pirineos.articulos()
         c = pirineos.clientes().get(cliente) if cliente else None
         def orden(a):
@@ -883,7 +1075,7 @@ def buscar_articulos(q: str = '', cliente: str = '', limite: int = 40, s: Sesion
             # primero las que tienen todas las palabras en la descripción (palabra completa > trozo)
             completas = sum(p in desc for p in palabras)
             en_desc = sum(any(p in w for w in desc) for p in palabras)
-            return (not exacto, -completas, -en_desc, a['stock'] <= 0, a['descripcion'])
+            return (not exacto, -completas, -en_desc, (a.get('stock') or 0) <= 0, a['descripcion'])
 
         encontrados = sorted((a for a in arts.values() if all(p in a['_buscar'] for p in palabras)), key=orden)
         # Diccionario de sinónimos: lo que el diccionario dice que es «eso» va primero.
@@ -903,17 +1095,37 @@ def buscar_articulos(q: str = '', cliente: str = '', limite: int = 40, s: Sesion
         except Exception:
             llegadas, comprometido = {}, {}
         resultado = []
-        for a in encontrados[:max(1, min(limite, 100))]:
+        for a in encontrados:
+            # El vinilo de corte se vende por tarifa (PDF/Excel), no como material disponible en almacén.
+            grupo = normalizar(' '.join((a['familia'], a['subfamilia'], a['grupo'], a['descripcion'])))
+            if 'vinilo' in grupo.split() and 'corte' in grupo.split():
+                continue
+            coste = a.get('coste') or 0
+            stock = a.get('stock') or 0
+            comprometidas = comprometido.get(a['referencia'], 0) or 0
+            precio_libre = stock - comprometidas
+            if not incluir_sin_stock and precio_libre <= 0:
+                continue
+            if coste <= 0:
+                continue  # sin coste de compra no se puede validar que el precio no quede por debajo.
+            aplicable = _precio_aplicable(c, a, cliente) if c else None
+            if c and (not aplicable or aplicable['precio'] < coste):
+                continue
+            tarifas_validas = [{'clase': k, 'precio': v} for k, v in a['tarifas'].items() if v and v >= coste]
+            if not c and not tarifas_validas:
+                continue
+            if len(resultado) >= max(1, min(limite, 100)):
+                break
             fila = {
                 'referencia': a['referencia'], 'ref_proveedor': a['ref_proveedor'], 'descripcion': a['descripcion'],
                 'familia': a['familia'], 'subfamilia': a['subfamilia'], 'marca': a['marca'],
-                'hay_stock': a['stock'] > 0,
+                'hay_stock': precio_libre > 0,
                 # Stock y pedidos a proveedor: lo que hay, lo ya comprometido con pedidos de clientes y lo que llega.
-                'stock_uds': a['stock'], 'comprometido': comprometido.get(a['referencia'], 0),
+                'stock_uds': stock, 'comprometido': comprometidas,
                 'llegadas': [{k: x[k] for k in ('prevista', 'cantidad', 'retrasada')} for x in llegadas.get(a['referencia'], [])[:3]],
                 'sinonimo': por_sinonimo.get(a['referencia'], ''),
-                'tarifas': [{'clase': k, 'precio': v} for k, v in a['tarifas'].items() if v],
-                'aplicable': _precio_aplicable(c, a, cliente) if c else None,
+                'tarifas': tarifas_validas,
+                'aplicable': aplicable,
             }
             if ver_costes:
                 fila['coste'] = a['coste'] or None
@@ -922,7 +1134,8 @@ def buscar_articulos(q: str = '', cliente: str = '', limite: int = 40, s: Sesion
                 if fila['aplicable']:
                     fila['margen_aplicable'] = _margen(fila['aplicable']['precio'], a['coste'])
             resultado.append(fila)
-        return {'articulos': resultado, 'total': len(encontrados)}
+        vinilos = _precios_vinilo_corte(q)
+        return {'articulos': resultado, 'tarifas_vinilo': vinilos, 'total': len(resultado) + len(vinilos)}
     except Exception as e:
         _error(e)
 
@@ -1636,7 +1849,7 @@ def estado_precio(id_registro: str, e: EstadoPrecio, s: Sesion = Depends(sesion_
 #   (vacío) ELABORAR: pendiente de que la oficina la haga -> ENVIADA en cuanto aparece en los Excel de Generación de
 #   ofertas (sola) o si se marca a mano -> COMPRA / PERDIDA; o ANULADA si se pidió por error.
 # Volver a «Pendiente de elaborar» deja el campo vacío, para que pase sola a ENVIADA cuando la oficina la haga.
-ESTADOS_PEDIDA = {'ELABORAR': 'Pendiente de elaborar', 'ENVIADA': 'Enviada', 'COMPRA': 'Compra', 'PERDIDA': 'Perdida',
+ESTADOS_PEDIDA = {'ELABORAR': 'Pendiente de elaborar', 'ENVIADA': 'Enviada', 'ENTREGADA': 'Entregada en visita', 'COMPRA': 'Compra', 'PERDIDA': 'Perdida',
                   'ANULADA': 'Anulada'}
 PEDIDA_ANTIGUOS = {'PENDIENTE': '', 'NUEVA': '', 'ELABORAR': '', 'CANCELADA': 'ANULADA', 'DESCARTADA': 'ANULADA',
                    'GANADA': 'COMPRA'}
@@ -1653,10 +1866,19 @@ def _ofertas_pedidas(regs, lista_ofertas):
         r = dict(r)
         manual = PEDIDA_ANTIGUOS.get(r['ESTADO_OPERACION'], r['ESTADO_OPERACION'])
         manual = manual if manual in ESTADOS_PEDIDA else ''
-        # Una pedida por error (anulada) no se queda con la oferta que la oficina haga después a ese cliente.
-        candidatas = [o for o in por_codigo.get(pirineos.principal(r['COD_CLIENTE']), []) if r['COD_CLIENTE']
-                      and o['fecha'] >= r['FECHA'] and o['id'] not in usadas] if manual != 'ANULADA' else []
-        o = min(candidatas, key=lambda o: o['fecha']) if candidatas else None
+        # Solo relaciona la solicitud con el mismo producto/maquinaria además de cliente y fecha.
+        candidatas = []
+        if r['COD_CLIENTE'] and manual not in ('ANULADA', 'ENTREGADA'):
+            texto_pedido = ' '.join((r.get('PRODUCTOS', ''), r.get('NECESIDADES', '')))
+            for o0 in por_codigo.get(pirineos.principal(r['COD_CLIENTE']), []):
+                if o0['fecha'] < r['FECHA'] or o0['id'] in usadas:
+                    continue
+                texto_oficina = ' '.join(l.get('producto') or l.get('texto', '') for l in o0.get('lineas', []))
+                puntos = _coincidencia_producto(texto_pedido, texto_oficina)
+                if puntos:
+                    candidatas.append((puntos, o0))
+        candidatas.sort(key=lambda x: (x[0], x[1]['fecha']), reverse=True)
+        o = candidatas[0][1] if candidatas and (len(candidatas) == 1 or abs(candidatas[0][0] - candidatas[1][0]) >= .02) else None
         if o:
             usadas.add(o['id'])
             o.setdefault('pedida', {'id': r['ID'], 'fecha': r['FECHA'], 'comercial': r['COMERCIAL'], 'tipo': r['TIPO'],

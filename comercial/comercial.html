@@ -286,7 +286,7 @@
   <!-- ============ PRECIOS ============ -->
   <div class="container view" id="view-precios">
     <div class="row between" style="margin:8px 0 12px;">
-      <h2>Precios</h2>
+      <h2 style="font-size:1.55rem;">Precios sin IVA y sin portes</h2>
       <div class="row" style="gap:6px;"><button class="btn btn-ghost btn-sm" onclick="document.getElementById('leyenda').classList.toggle('show')" aria-label="Leyenda">&#9432;</button></div>
     </div>
     <div class="leyenda card" id="leyenda"></div>
@@ -295,6 +295,10 @@
     <div class="buscador" style="margin-top:12px;">
       <svg viewBox="0 0 24 24" fill="none" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input type="search" id="pre-q" placeholder="Referencia, descripción, familia, marca..." oninput="buscarPreciosPronto()">
+    </div>
+    <div class="row between" style="margin-top:8px;">
+      <span class="t-small">Por defecto: material disponible, con coste registrado y precio igual o superior al último coste.</span>
+      <button id="pre-stock-toggle" class="btn btn-ghost btn-sm" onclick="alternarStockPrecios()">Ver también sin stock</button>
     </div>
     <div id="pre-lista" style="margin-top:12px;"><div class="empty">Escribe para buscar un artículo.</div></div>
   </div>
@@ -1105,6 +1109,7 @@ function htmlPreparar() {
   h += seccion('Último contacto', u ? `<div class="card click" onclick="verActividad('${esc(u.ID)}')">${badgeTipo(u)} <span class="t-small">${fechaCorta(u.FECHA)} · ${esc(u.COMERCIAL)}</span>
       ${u.DESCRIPCION || u.TEMAS ? `<div class="t-txt">${esc([u.TEMAS, u.DESCRIPCION].filter(Boolean).join(' — ').slice(0, 260))}</div>` : ''}
       ${u.RESULTADO ? `<div class="t-small" style="margin-top:4px;">Resultado: ${esc(u.RESULTADO)}</div>` : ''}
+      ${u.OFERTA_ENTREGADA ? `<div class="t-small" style="margin-top:4px; color:#86efac;">Oferta entregada: ${esc(u.OFERTA_ENTREGADA)}</div>` : ''}
       ${u.PROXIMA_ACCION ? `<div class="t-small">&rarr; ${esc(u.PROXIMA_ACCION)}</div>` : ''}</div>`
     : '<div class="empty" style="padding:8px;">Sin contactos registrados en la app.</div>');
   if (P.seguimientos.length) h += seccion('Seguimientos abiertos', P.seguimientos.map(r => `<div class="card click" onclick="verActividad('${esc(r.ID)}')">
@@ -1330,7 +1335,12 @@ async function tramitarPedidoFicha() {
 }
 
 // ===================================================================== precios
-let precioCliente = null, temporizadorPrecios = null;
+let precioCliente = null, temporizadorPrecios = null, incluirSinStockPrecios = false;
+function alternarStockPrecios() {
+  incluirSinStockPrecios = !incluirSinStockPrecios;
+  document.getElementById('pre-stock-toggle').textContent = incluirSinStockPrecios ? 'Ver solo con stock' : 'Ver también sin stock';
+  buscarPrecios();
+}
 function elegirClientePrecios() {
   if (precioCliente) { precioCliente = null; pintarClientePrecios(); buscarPrecios(); return; }
   elegirCliente(c => { precioCliente = c; pintarClientePrecios(); buscarPrecios(); }, false);
@@ -1345,15 +1355,16 @@ function buscarPreciosPronto(){ clearTimeout(temporizadorPrecios); temporizadorP
 async function buscarPrecios() {
   const q = document.getElementById('pre-q').value.trim();
   const cont = document.getElementById('pre-lista');
-  if (!q) { ULTIMOS_ARTICULOS = []; cont.innerHTML = '<div class="empty">Escribe para buscar un artículo.</div>'; return; }
+  if (!q) { ULTIMOS_ARTICULOS = []; ULTIMOS_VINILOS = []; cont.innerHTML = '<div class="empty">Escribe para buscar un artículo.</div>'; return; }
   cont.innerHTML = '<div class="empty">Buscando...</div>';
   let d;
-  try { d = await api(`/articulos?q=${encodeURIComponent(q)}${precioCliente && precioCliente.codigo ? '&cliente=' + encodeURIComponent(precioCliente.codigo) : ''}`); }
+  try { d = await api(`/articulos?q=${encodeURIComponent(q)}${precioCliente && precioCliente.codigo ? '&cliente=' + encodeURIComponent(precioCliente.codigo) : ''}&incluir_sin_stock=${incluirSinStockPrecios ? 'true' : 'false'}`); }
   catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
   if (q !== document.getElementById('pre-q').value.trim()) return;
-  ULTIMOS_ARTICULOS = d.articulos;
-  if (!d.articulos.length) { cont.innerHTML = '<div class="empty">No se encuentra ningún artículo.</div>'; return; }
-  cont.innerHTML = d.articulos.map(a => {
+  const articulos = d.articulos || [], vinilos = d.tarifas_vinilo || [];
+  ULTIMOS_ARTICULOS = articulos; ULTIMOS_VINILOS = vinilos;
+  if (!articulos.length && !vinilos.length) { cont.innerHTML = '<div class="empty">No hay resultados con este filtro. Si buscas material sin existencias, pulsa «Ver también sin stock».</div>'; return; }
+  cont.innerHTML = articulos.map(a => {
     let interno = '';
     if ('coste' in a) {
       const m = a.margen_aplicable || (a.tarifas[0] && a.margenes[a.tarifas[0].clase]);
@@ -1371,7 +1382,14 @@ async function buscarPrecios() {
       ${a.aplicable ? '' : `<div class="row wrap" style="gap:6px; margin-top:10px;">${a.tarifas.length ? a.tarifas.map(t => chipPrecio(t, 'peq')).join('') : '<span class="t-small">Sin precio de tarifa</span>'}</div>`}
       ${precioCliente && precioCliente.codigo ? `<button class="btn btn-ghost btn-sm" style="margin-top:10px;" onclick='apuntarPrecio(${JSON.stringify({ref: a.referencia, desc: a.descripcion, precio: a.aplicable ? a.aplicable.precio : ''}).replace(/'/g, "&#39;")})'>Apuntar precio dado</button>` : ''}
       ${interno}</div>`;
-  }).join('') + (d.total > d.articulos.length ? `<div class="empty">${d.total - d.articulos.length} artículos más: afina la búsqueda.</div>` : '');
+  }).join('') + (vinilos.length ? `<h3 style="margin:18px 0 8px;">Vinilo de corte · precios de venta</h3><div class="t-small" style="margin-bottom:8px;">Tarifa por zona. IVA y portes no incluidos; precios tomados del Excel de tarifas.</div>` + vinilos.map(v => `
+    <div class="card"><div class="t-strong">${esc(v.marca)} ${esc(v.referencia)} · ${esc(v.acabado)}</div>
+      <div class="t-small">Ancho de bobina: ${Number(v.ancho_m || 0).toLocaleString('es-ES')} m · Precio por m², bobina completa de ${Number(v.bobina_m || 50).toLocaleString('es-ES')} m y metro lineal suelto</div>
+      <div class="grid2" style="margin-top:8px;">
+        <div class="card" style="margin:0;padding:9px;"><div class="t-strong">Zaragoza y alrededores</div><div class="t-small">${eur(v.zaragoza.m2)}/m² · Bobina: ${eur(v.zaragoza.bobina)} · Metro: ${eur(v.zaragoza.metro_lineal)}</div></div>
+        <div class="card" style="margin:0;padding:9px;"><div class="t-strong">Fuera de Zaragoza</div><div class="t-small">${eur(v.fuera_zaragoza.m2)}/m² · Bobina: ${eur(v.fuera_zaragoza.bobina)} · Metro: ${eur(v.fuera_zaragoza.metro_lineal)}</div></div>
+      </div>
+    </div>`).join('') : '');
 }
 // Stock, lo comprometido con pedidos de clientes y lo que llega de proveedores (pedidos pendientes a proveedor).
 function htmlStock(a, corto = false) {
@@ -1423,7 +1441,7 @@ function pintarLeyenda() {
 function itemActividad(r) {
   const horas = r.HORA_INICIO ? `${r.HORA_INICIO}${r.HORA_FIN ? '–' + r.HORA_FIN : ''}` : '';
   const quien = (YO.permisos.ver_todos ? ` · ${esc(r.COMERCIAL)}` : '') + (r.ANOTADO_POR ? ` · Anotado por ${esc(r.ANOTADO_POR)}` : '') + (r.REGISTRO === 'HISTORICO' ? ' · Histórico' : '');
-  const texto = r.TIPO === 'PRECIO' ? `${r.PRODUCTOS} ${r.DESCRIPCION} · ${eur(r.IMPORTE)}` : [r.TEMAS, r.DESCRIPCION].filter(Boolean).join(' — ');
+  const texto = r.TIPO === 'PRECIO' ? `${r.PRODUCTOS} ${r.DESCRIPCION} · ${eur(r.IMPORTE)}` : [r.TEMAS, r.DESCRIPCION, r.OFERTA_ENTREGADA ? `Oferta entregada: ${r.OFERTA_ENTREGADA}` : ''].filter(Boolean).join(' — ');
   return `<div class="card click" onclick="verActividad('${esc(r.ID)}')">
     <div class="row between"><div class="row" style="gap:8px; min-width:0;">${badgeTipo(r)}<span class="t-strong" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.CLIENTE)}</span></div>
       <span class="t-small" style="white-space:nowrap;">${fechaCorta(r.FECHA)}</span></div>
@@ -1442,7 +1460,7 @@ function resumenJornada(regs) {
 // ===================================================================== HOY
 function filtroComercial(id){ const el = document.getElementById(id); return el && YO.permisos.ver_todos ? el.value : ''; }
 
-let HOY_DATOS = null, AGENDA_REGS = [], ULTIMOS_ARTICULOS = [];
+let HOY_DATOS = null, AGENDA_REGS = [], ULTIMOS_ARTICULOS = [], ULTIMOS_VINILOS = [];
 async function cargarHoy() {
   if (!YO) return;
   const hoy = YO.hoy = hoyISO();
@@ -1605,6 +1623,7 @@ function abrirFormulario() {
     : `<button class="btn btn-ghost" onclick="cerrarFormulario()">Cancelar</button><button class="btn btn-primary" id="f-guardar" onclick="guardarFormulario(false)">Guardar</button>`;
   verDuracion();
   pintarArticuloOferta();
+  if (t === 'VISITA') cargarCatalogoOfertas();
   abrirHoja('sh-form');
 }
 
@@ -1642,7 +1661,40 @@ function htmlOfertaForm(r) {
       <div id="f-oferta-res"></div>
       <label>Descripción (opcional)</label>
       <textarea id="f-NECESIDADES" data-dictado style="min-height:56px;" placeholder="Detalles: modelo, medidas, cantidades...">${esc(r.OFERTA === 'SI' ? r.NECESIDADES : '')}</textarea>
-    </div>`;
+    </div>
+    ${FORM.tipo === 'VISITA' ? htmlOfertaEntregada(r) : ''}`;
+}
+let OFERTAS_GENERICAS = null, PROMESA_CATALOGO = null;
+function htmlOfertaEntregada(r) {
+  const si = !!(r.OFERTA_ENTREGADA_ID || r.OFERTA_ENTREGADA);
+  const id = r.OFERTA_ENTREGADA_ID || (r.OFERTA_ENTREGADA ? 'MANUAL' : '');
+  return `<div style="border-top:1px solid var(--line); margin-top:14px; padding-top:10px;">
+    <label>¿Oferta entregada?</label>
+    <select id="f-OFERTA_ENTREGADA" onchange="cambioOfertaEntregada(this.value)"><option value="NO" ${si ? '' : 'selected'}>No</option><option value="SI" ${si ? 'selected' : ''}>Sí</option></select>
+    <div id="f-entregada-det" style="display:${si ? 'block' : 'none'};">
+      <label>Oferta o tarifa entregada</label>
+      <select id="f-OFERTA_ENTREGADA_ID" onchange="cambioOfertaCatalogo(this.value)"><option value="">Cargando catálogo…</option></select>
+      <div id="f-entregada-manual" style="display:${id === 'MANUAL' ? 'block' : 'none'};"><label>Nombre de la nueva oferta</label><input id="f-OFERTA_ENTREGADA_MANUAL" maxlength="180" value="${esc(id === 'MANUAL' ? r.OFERTA_ENTREGADA : '')}" placeholder="Escribe qué oferta o tarifa entregaste"></div>
+      <div class="t-small" style="margin-top:5px;">Las ofertas marcadas «Revisar vigencia» aparecen con aviso. Comprueba el PDF antes de cotizar.</div>
+    </div>
+  </div>`;
+}
+function cambioOfertaEntregada(v) {
+  const caja = document.getElementById('f-entregada-det'); if (caja) caja.style.display = v === 'SI' ? 'block' : 'none';
+}
+function cambioOfertaCatalogo(v) {
+  const caja = document.getElementById('f-entregada-manual'); if (caja) caja.style.display = v === 'MANUAL' ? 'block' : 'none';
+}
+async function cargarCatalogoOfertas() {
+  if (!OFERTAS_GENERICAS && !PROMESA_CATALOGO) PROMESA_CATALOGO = api('/ofertas-genericas').then(x => OFERTAS_GENERICAS = x.ofertas || []).catch(() => OFERTAS_GENERICAS = []);
+  if (PROMESA_CATALOGO) await PROMESA_CATALOGO;
+  const sel = document.getElementById('f-OFERTA_ENTREGADA_ID'); if (!sel) return;
+  const previo = sel.dataset.actual || sel.value || FORM?.registro?.OFERTA_ENTREGADA_ID || (FORM?.registro?.OFERTA_ENTREGADA ? 'MANUAL' : '');
+  sel.innerHTML = '<option value="">— Selecciona una oferta —</option>' + (OFERTAS_GENERICAS || []).map(o =>
+    `<option value="${esc(o.id)}">${esc(o.nombre)}${o.estado === 'REVISAR' ? ' · REVISAR VIGENCIA' : ''}</option>`).join('') + '<option value="MANUAL">＋ Añadir una nueva</option>';
+  if (previo && [...sel.options].some(o => o.value === previo)) sel.value = previo;
+  else if (FORM?.registro?.OFERTA_ENTREGADA && !FORM.registro.OFERTA_ENTREGADA_ID) sel.value = 'MANUAL';
+  cambioOfertaCatalogo(sel.value);
 }
 function marcarLineaOferta(v) {
   // «SAT» a secas: se elige luego qué (si ya había uno de SAT, se mantiene).
@@ -1739,6 +1791,11 @@ function leerFormulario() {
   const d = {TIPO: FORM.tipo, COD_CLIENTE: FORM.cliente ? FORM.cliente.codigo : '', CLIENTE: FORM.cliente ? FORM.cliente.nombre : '',
              POBLACION: FORM.cliente ? FORM.cliente.poblacion : ''};
   ['FECHA','HORA_INICIO','HORA_FIN','DESCRIPCION','RESULTADO','OBSERVACIONES'].forEach(k => d[k] = val(k));
+  const entregada = val('OFERTA_ENTREGADA') === 'SI';
+  const ofertaId = entregada ? val('OFERTA_ENTREGADA_ID') : '';
+  d.OFERTA_ENTREGADA_ID = ofertaId;
+  d.OFERTA_ENTREGADA = !entregada ? '' : ofertaId === 'MANUAL' ? val('OFERTA_ENTREGADA_MANUAL') : ((OFERTAS_GENERICAS || []).find(o => o.id === ofertaId) || {}).nombre || '';
+  d.OFERTA_ENTREGADA_FECHA = entregada ? d.FECHA : '';
   d.OFERTA = FORM.oferta || '';
   // Lo que se haya quedado escrito en el buscador sin añadir también cuenta como un producto más.
   const escrito = (document.getElementById('f-oferta-buscar')?.value || '').trim().replace(/\s+/g, ' ').replace(/\s*\|\s*/g, ' / ');
@@ -1747,6 +1804,7 @@ function leerFormulario() {
   d.PRODUCTOS = d.OFERTA === 'SI' ? prods.join(SEP_PRODUCTOS) : '';
   d.LINEA_OFERTA = d.OFERTA === 'SI' ? (FORM.ofertaLinea || '') : '';
   d.NECESIDADES = d.OFERTA === 'SI' ? val('NECESIDADES') : '';
+  d.ESTADO_OPERACION = FORM.registro.ESTADO_OPERACION || '';
   d.SUBTIPO = FORM.registro.SUBTIPO || '';   // ya no se pregunta (se conserva el de las programadas y antiguas)
   // «Recordar visita el día…»: se guarda en PROXIMA_ACCION («Recordar visita el 20/11/2026») y, al guardar, se programa en la agenda.
   const recF = val('REC_FECHA'), recT = val('REC_TIPO') || 'Visita';
@@ -1785,6 +1843,10 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
   const aviso = async (texto, tipo) => { if (!silencioso) await appAlert(texto, {type: tipo}); };
   const d = leerFormulario();
   if (!d.CLIENTE) { await aviso('Elige el cliente.', 'error'); return {ok: false, error: 'Falta el cliente.'}; }
+  if (FORM.tipo === 'VISITA' && document.getElementById('f-OFERTA_ENTREGADA')?.value === 'SI' && !d.OFERTA_ENTREGADA) {
+    await aviso('Selecciona una oferta del catálogo o escribe el nombre de la nueva.', 'error');
+    return {ok: false, error: 'Falta seleccionar o escribir la oferta entregada.'};
+  }
   if (FORM.tipo === 'LLAMADA') {
     // Una llamada se guarda de una vez: tiene que llevar todo lo obligatorio.
     const faltan = faltanCampos(d, false).map(c => ({HORA_INICIO: 'hora de inicio', HORA_FIN: 'hora de fin'}[c] || NOMBRES_CAMPOS[c] || c));
@@ -1877,6 +1939,7 @@ async function verActividad(id) {
     ['Fecha', fechaLarga(r.FECHA)], ['Horario', r.HORA_INICIO ? `${r.HORA_INICIO}${r.HORA_FIN ? ' – ' + r.HORA_FIN : ' – (falta la salida)'}` : ''],
     ['Duración', dur(r.DURACION_MIN)], ['Tipo', r.SUBTIPO], ['Objetivo', r.MOTIVO], ['Contacto', r.CONTACTO], ['Anotado por', r.ANOTADO_POR], ['Temas', r.TEMAS], ['Qué se ha hablado', r.DESCRIPCION],
     ['Resultado', r.RESULTADO], ['Presupuesto solicitado', r.OFERTA === 'SI' ? 'Sí' + [r.LINEA_OFERTA, productosDe(r.PRODUCTOS).join('; '), r.NECESIDADES].filter(Boolean).map(x => ' — ' + x).join('') : r.OFERTA === 'NO' ? 'No' : ''],
+    ['Oferta entregada', r.OFERTA_ENTREGADA ? `${r.OFERTA_ENTREGADA}${r.OFERTA_ENTREGADA_FECHA ? ' · ' + fechaCorta(r.OFERTA_ENTREGADA_FECHA) : ''}` : ''],
     ['Próxima acción', r.PROXIMA_ACCION], ['Seguimiento', r.FECHA_SEGUIMIENTO ? fechaCorta(r.FECHA_SEGUIMIENTO) + (r.SEGUIMIENTO_HECHO === 'SI' ? ' (hecho)' : '') : ''],
     ['Observaciones', r.OBSERVACIONES], ['Estado', r.ESTADO === 'REGISTRADA' ? (r.TIPO === 'VISITA' ? 'Cerrada' : 'Registrada') : r.ESTADO === 'SIN TERMINAR' ? 'Sin terminar' : r.ESTADO === 'PROGRAMADA' ? 'Programada (aún no hecha)' : r.ESTADO]];
   const ubic = [];
@@ -2087,9 +2150,9 @@ function contextoPantalla() {
     }
   }
   if (vista === 'agenda') ctx.registros_agenda = AGENDA_REGS.slice(0, 40).map(breve);
-  if (vista === 'precios' && ULTIMOS_ARTICULOS.length)
+  if (vista === 'precios' && (ULTIMOS_ARTICULOS.length || ULTIMOS_VINILOS.length))
     ctx.articulos_en_pantalla = ULTIMOS_ARTICULOS.slice(0, 8).map(a => ({referencia: a.referencia, descripcion: a.descripcion,
-      precio_cliente: a.aplicable ? a.aplicable.precio : null, tarifas: a.tarifas.map(t => t.precio)}));
+      precio_cliente: a.aplicable ? a.aplicable.precio : null, tarifas: a.tarifas.map(t => t.precio)})).concat(ULTIMOS_VINILOS.slice(0,8).map(v => ({marca:v.marca,referencia:v.referencia,acabado:v.acabado,zaragoza:v.zaragoza,fuera_zaragoza:v.fuera_zaragoza})));
   // Formulario de visita o llamada abierto (lo que lleva escrito)
   if (FORM && document.getElementById('sh-form').classList.contains('show')) {
     const d = leerFormulario();
@@ -2318,19 +2381,24 @@ function definirAccionesRobot() {
       },
     },
     buscar_precios: {
-      descripcion: 'En Precios, busca artículos por referencia o descripción; con codigo_cliente muestra el precio al que se le cobra a ese cliente (vacío = sin cliente).',
-      parametros: obj({texto: {type: 'string'}, codigo_cliente: {type: 'string'}}, ['texto']),
+      descripcion: 'En Precios, busca artículos por referencia o descripción. Por defecto muestra material con stock disponible y precio igual o superior al último coste; incluir_sin_stock=true también muestra los demás. Los vinilos de corte muestran precios de venta por Zaragoza y fuera, sin IVA ni portes. Con codigo_cliente muestra su precio (vacío = sin cliente).',
+      parametros: obj({texto: {type: 'string'}, codigo_cliente: {type: 'string'}, incluir_sin_stock: {type: 'boolean'}}, ['texto']),
       etiqueta: a => `Buscando «${a.texto}» en Precios`,
       ejecutar: async a => {
         if (estadoFormularioRobot()) return {ok: false, error: FORM_ABIERTO};
         if (a.codigo_cliente !== undefined) { precioCliente = a.codigo_cliente ? await clienteRobot(a.codigo_cliente) : null; pintarClientePrecios(); }
+        if (a.incluir_sin_stock !== undefined) {
+          incluirSinStockPrecios = !!a.incluir_sin_stock;
+          document.getElementById('pre-stock-toggle').textContent = incluirSinStockPrecios ? 'Ver solo con stock' : 'Ver también sin stock';
+        }
         if (vistaActualRobot() !== 'precios') await irVistaRobot('precios');
         const el = document.getElementById('pre-q');
         await bot().escribir(el, a.texto, {eventos: false});
         await buscarPrecios();
-        return {ok: true, cliente: precioCliente ? precioCliente.nombre : '', resultados: ULTIMOS_ARTICULOS.length,
+        return {ok: true, cliente: precioCliente ? precioCliente.nombre : '', resultados: ULTIMOS_ARTICULOS.length + ULTIMOS_VINILOS.length,
                 articulos: ULTIMOS_ARTICULOS.slice(0, 8).map(x => ({referencia: x.referencia, descripcion: x.descripcion,
-                  precio_cliente: x.aplicable ? x.aplicable.precio : null, especial_hasta: x.aplicable && x.aplicable.hasta || '', tarifas: x.tarifas.map(t => t.precio)}))};
+                  precio_cliente: x.aplicable ? x.aplicable.precio : null, especial_hasta: x.aplicable && x.aplicable.hasta || '', tarifas: x.tarifas.map(t => t.precio)})),
+                tarifas_vinilo: ULTIMOS_VINILOS.slice(0, 8)};
       },
     },
     apuntar_precio_dado: {
@@ -2495,7 +2563,7 @@ const LINEAS_SEG = [['todas', 'Todas'], ['Maquinaria', 'Maquinaria'], ['Consumib
 const GRUPOS_SEG = [['todas', 'Todas'], ['elaborar', 'Pendientes de elaborar'], ['enviadas', 'Enviadas'], ['compra', 'Compra'], ['perdida', 'Perdidas'], ['anulada', 'Anuladas']];
 const TIEMPOS_SEG = [['todas', 'Todas'], ['semana', 'Esta semana'], ['mes', 'Este mes'], ['caducadas', 'Caducadas']];
 const GRUPO_PRECIO = {PENDIENTE: 'enviadas', ACEPTADO: 'enviadas', COMPRADO: 'compra', NO_INTERESA: 'perdida'};
-const GRUPO_OFERTA = {ELABORAR: 'elaborar', ENVIADA: 'enviadas', COMPRA: 'compra', PERDIDA: 'perdida', ANULADA: 'anulada'};
+const GRUPO_OFERTA = {ELABORAR: 'elaborar', ENVIADA: 'enviadas', ENTREGADA: 'enviadas', COMPRA: 'compra', PERDIDA: 'perdida', ANULADA: 'anulada'};
 const GRUPO_OPORTUNIDAD = {NUEVA: 'elaborar', CONTACTADO: 'elaborar', 'OFERTA ENVIADA': 'enviadas', GANADA: 'compra', PERDIDA: 'perdida', DESCARTADA: 'anulada'};
 // Filtros de cada lista: la pantalla «Ofertas» de la barra ('seg') y la pestaña de la ficha del cliente ('fseg').
 const FILTROS_SEG = {seg: {estado: 'todas', tiempo: 'todas', tipo: 'todo', linea: 'todas', q: ''}, fseg: {estado: 'todas', tiempo: 'todas', tipo: 'todo', linea: 'todas', q: ''}};
@@ -2614,11 +2682,11 @@ function pintarSeguimiento() { pintarSeg('seg'); }
 // Estados de una oferta pedida en visita: Pendiente de elaborar (sola, hasta que la oficina la hace; entonces pasa
 // sola a Enviada), Enviada, Compra, Perdida y Anulada (pedida por error). Se pueden cambiar siempre a mano.
 // Las ofertas de la oficina tienen Enviada, Perdida y Anulada, y la compra va por producto.
-const ESTADOS_PEDIDA_UI = [['ELABORAR', 'Pendiente de elaborar'], ['ENVIADA', 'Enviada'], ['COMPRA', 'Compra'], ['PERDIDA', 'Perdida'], ['ANULADA', 'Anulada']];
+const ESTADOS_PEDIDA_UI = [['ELABORAR', 'Pendiente de elaborar'], ['ENVIADA', 'Enviada'], ['ENTREGADA', 'Entregada en visita'], ['COMPRA', 'Compra'], ['PERDIDA', 'Perdida'], ['ANULADA', 'Anulada']];
 const ESTADOS_OFICINA_UI = [['ENVIADA', 'Enviada'], ['PERDIDA', 'Perdida'], ['ANULADA', 'Anulada']];
 const ESTADOS_OFERTA_TXT = Object.fromEntries(ESTADOS_PEDIDA_UI);
 const ABIERTAS_OFERTA = ['ELABORAR', 'ENVIADA'];
-const COLOR_OFERTA = {ELABORAR: ['ambar', 'warn'], ENVIADA: ['azul', 'prog'], COMPRA: ['verde', 'ok'], PERDIDA: ['gris', ''], ANULADA: ['gris', '']};
+const COLOR_OFERTA = {ELABORAR: ['ambar', 'warn'], ENVIADA: ['azul', 'prog'], ENTREGADA: ['verde', 'ok'], COMPRA: ['verde', 'ok'], PERDIDA: ['gris', ''], ANULADA: ['gris', '']};
 // Fila con los estados: el actual marcado; tocar otro lo cambia (pide una nota; para anular, obligatoria).
 function chipsEstadoOferta(actual, alPulsar, estados = ESTADOS_PEDIDA_UI, titulo = 'Estado:') {
   return `<div class="t-small" style="margin-top:10px;">${titulo}</div><div class="chips" style="margin-top:4px;">${estados.map(([k, n]) =>
@@ -2637,6 +2705,7 @@ function htmlPedidaSeg(r) {
   return `<div class="card borde-${color}">${tagSeg('Presupuesto solicitado en ' + (r.TIPO === 'LLAMADA' ? 'llamada' : 'visita') + (r.linea ? ' · ' + r.linea.toLowerCase() : ''))}
     <div class="row between" style="align-items:flex-start;"><span class="t-strong">${r.COD_CLIENTE ? `<a style="color:#fff" onclick="abrirFicha('${esc(r.COD_CLIENTE)}')">${esc(r.CLIENTE)}</a>` : esc(r.CLIENTE)}</span><span class="badge ${badge}">${esc(ESTADOS_OFERTA_TXT[est] || est)}</span></div>
     <div class="t-txt">${esc([productosDe(r.PRODUCTOS).join('; '), r.NECESIDADES].filter(Boolean).join(' — '))}</div>
+    ${r.OFERTA_ENTREGADA ? `<div class="t-small" style="margin-top:5px;color:#86efac;">Oferta genérica entregada: ${esc(r.OFERTA_ENTREGADA)} · ${fechaCorta(r.OFERTA_ENTREGADA_FECHA || r.FECHA)}</div>` : ''}
     <div class="t-small" style="margin-top:4px;">${fechaCorta(r.FECHA)} (hace ${r.dias} días)${YO.permisos.ver_todos ? ' · ' + esc(r.COMERCIAL) : ''}</div>
     ${est === 'ELABORAR' ? '<div class="t-small" style="margin-top:4px;">Avisada a la oficina y todavía sin hacer en Generación de ofertas. Pasa sola a «Enviada» cuando la hagan.</div>' : ''}
     ${puedeEditar(r) ? chipsEstadoOferta(est, k => `estadoPedida('${esc(r.ID)}','${k}')`) : ''}
