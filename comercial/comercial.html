@@ -1422,7 +1422,7 @@ function pintarLeyenda() {
 // ===================================================================== actividad: tarjetas
 function itemActividad(r) {
   const horas = r.HORA_INICIO ? `${r.HORA_INICIO}${r.HORA_FIN ? '–' + r.HORA_FIN : ''}` : '';
-  const quien = YO.permisos.ver_todos ? ` · ${esc(r.COMERCIAL)}` : '';
+  const quien = (YO.permisos.ver_todos ? ` · ${esc(r.COMERCIAL)}` : '') + (r.ANOTADO_POR ? ` · Anotado por ${esc(r.ANOTADO_POR)}` : '') + (r.REGISTRO === 'HISTORICO' ? ' · Histórico' : '');
   const texto = r.TIPO === 'PRECIO' ? `${r.PRODUCTOS} ${r.DESCRIPCION} · ${eur(r.IMPORTE)}` : [r.TEMAS, r.DESCRIPCION].filter(Boolean).join(' — ');
   return `<div class="card click" onclick="verActividad('${esc(r.ID)}')">
     <div class="row between"><div class="row" style="gap:8px; min-width:0;">${badgeTipo(r)}<span class="t-strong" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.CLIENTE)}</span></div>
@@ -1578,6 +1578,7 @@ function abrirFormulario() {
     `<button class="${x === t ? 'on' : ''}" onclick="cambiarTipo('${x}')">${{VISITA:'Visita', LLAMADA:'Llamada'}[x]}</button>`).join('')}</div>` : '';
   const ayuda = (r.MOTIVO ? `<div class="aviso info">Objetivo previsto: ${esc(r.MOTIVO)}</div>` : '') + (t === 'VISITA' && !cerrada
     ? '<div class="aviso info">Si aún no ha terminado (por ejemplo, al entrar, con la hora de entrada), pulsa «Visita sin terminar» y complétala después. Cuando esté todo, pulsa «Visita finalizada». Los campos con <span style="color:#fca5a5">*</span> son necesarios para cerrarla.</div>' : '');
+  FORM.historico = YO.rol === 'master' && (FORM.historico || r.REGISTRO === 'HISTORICO');
   let html = segTipo + ayuda + `
     <label>Cliente${obligatorio('CLIENTE')}</label>
     <div class="campo-cliente" onclick="cambiarClienteForm()"><span id="f-cliente" class="${FORM.cliente ? '' : 'vacio'}">${FORM.cliente ? esc(FORM.cliente.nombre) : 'Elegir cliente...'}</span><span class="t-small">cambiar</span></div>
@@ -1586,6 +1587,8 @@ function abrirFormulario() {
       <div><label>${t === 'VISITA' ? 'Hora de entrada' : 'Hora inicio'}${obligatorio('HORA_INICIO')}</label><input type="time" id="f-HORA_INICIO" value="${esc(r.HORA_INICIO)}" oninput="verDuracion()"></div>
       <div><label>${t === 'VISITA' ? 'Hora de salida' : 'Hora fin'}${obligatorio('HORA_FIN')}</label><input type="time" id="f-HORA_FIN" value="${esc(r.HORA_FIN)}" oninput="verDuracion()"></div>
     </div>
+    ${YO.rol === 'master' && t === 'LLAMADA' ? `<label class="row" style="gap:8px; margin-top:10px;"><input type="checkbox" id="f-HISTORICO" ${FORM.historico ? 'checked' : ''} onchange="FORM.historico=this.checked; abrirFormulario()" style="width:auto;"> Es un registro histórico (no conozco la hora)</label>
+      <label>Nombre anotado</label><input id="f-ANOTADO_POR" maxlength="80" value="${esc(r.ANOTADO_POR || 'Lucía')}" placeholder="Nombre de quien realiza el seguimiento">` : ''}
     <div class="duracion" id="f-duracion"></div>
     <label>Qué se ha hablado${obligatorio('DESCRIPCION')}</label><textarea id="f-DESCRIPCION" data-dictado placeholder="Resumen de la conversación">${esc(r.DESCRIPCION)}</textarea>
     <label>Resultado${obligatorio('RESULTADO')}</label><select id="f-RESULTADO">${opcionesSelect(O.resultados, r.RESULTADO)}</select>
@@ -1751,6 +1754,7 @@ function leerFormulario() {
   d.FECHA_SEGUIMIENTO = FORM.registro.FECHA_SEGUIMIENTO || '';
   // Contacto y temas ya no se piden; se conserva lo que tuvieran los registros antiguos.
   d.CONTACTO = FORM.registro.CONTACTO || '';
+  d.ANOTADO_POR = document.getElementById('f-ANOTADO_POR')?.value.trim() || FORM.registro.ANOTADO_POR || '';
   d.TEMAS = FORM.registro.TEMAS || '';
   if (FORM.registro.SEGUIMIENTO_HECHO) d.SEGUIMIENTO_HECHO = FORM.registro.SEGUIMIENTO_HECHO;
   if (d.FECHA_SEGUIMIENTO !== (FORM.registro.FECHA_SEGUIMIENTO || '')) d.SEGUIMIENTO_HECHO = '';
@@ -1784,6 +1788,10 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
   if (FORM.tipo === 'LLAMADA') {
     // Una llamada se guarda de una vez: tiene que llevar todo lo obligatorio.
     const faltan = faltanCampos(d, false).map(c => ({HORA_INICIO: 'hora de inicio', HORA_FIN: 'hora de fin'}[c] || NOMBRES_CAMPOS[c] || c));
+    if (YO.rol === 'master' && FORM.historico) {
+      const sinHoras = faltan.filter(x => x !== 'hora de inicio' && x !== 'hora de fin');
+      faltan.length = 0; faltan.push(...sinHoras);
+    }
     if (faltan.length) {
       await aviso('Para guardar la llamada falta: ' + faltan.join(', ') + '.', 'error');
       return {ok: false, error: 'Para guardar la llamada falta: ' + faltan.join(', ') + '.'};
@@ -1816,7 +1824,7 @@ async function guardarFormulario(cerrar, confirmarSolape = false, silencioso = f
   document.querySelectorAll('#f-pie .btn').forEach(b => b.disabled = true);
   showLoading();
   try {
-    const cuerpo = JSON.stringify({datos: d, confirmar_solape: confirmarSolape, cerrar});
+    const cuerpo = JSON.stringify({datos: d, confirmar_solape: confirmarSolape, cerrar, historico: YO.rol === 'master' && FORM.historico});
     const resp = FORM.modo === 'nuevo' ? await api('/actividad', {method:'POST', body: cuerpo})
                                        : await api('/actividad/' + encodeURIComponent(FORM.id), {method:'PUT', body: cuerpo});
     const avisoOf = (resp && resp.aviso_oferta) || null;
@@ -1867,7 +1875,7 @@ async function verActividad(id) {
        ['Precio dado', eur(r.IMPORTE)], ['Nota', r.OBSERVACIONES], ['Seguimiento', ESTADOS_PRECIO_TXT[r.ESTADO_OPERACION] || 'Pendiente de respuesta']]
     : [['Comercial', r.COMERCIAL], ['Cliente', r.CLIENTE + (r.COD_CLIENTE ? ` (${r.COD_CLIENTE})` : ' · no está en Pirineos')],
     ['Fecha', fechaLarga(r.FECHA)], ['Horario', r.HORA_INICIO ? `${r.HORA_INICIO}${r.HORA_FIN ? ' – ' + r.HORA_FIN : ' – (falta la salida)'}` : ''],
-    ['Duración', dur(r.DURACION_MIN)], ['Tipo', r.SUBTIPO], ['Objetivo', r.MOTIVO], ['Contacto', r.CONTACTO], ['Temas', r.TEMAS], ['Qué se ha hablado', r.DESCRIPCION],
+    ['Duración', dur(r.DURACION_MIN)], ['Tipo', r.SUBTIPO], ['Objetivo', r.MOTIVO], ['Contacto', r.CONTACTO], ['Anotado por', r.ANOTADO_POR], ['Temas', r.TEMAS], ['Qué se ha hablado', r.DESCRIPCION],
     ['Resultado', r.RESULTADO], ['Presupuesto solicitado', r.OFERTA === 'SI' ? 'Sí' + [r.LINEA_OFERTA, productosDe(r.PRODUCTOS).join('; '), r.NECESIDADES].filter(Boolean).map(x => ' — ' + x).join('') : r.OFERTA === 'NO' ? 'No' : ''],
     ['Próxima acción', r.PROXIMA_ACCION], ['Seguimiento', r.FECHA_SEGUIMIENTO ? fechaCorta(r.FECHA_SEGUIMIENTO) + (r.SEGUIMIENTO_HECHO === 'SI' ? ' (hecho)' : '') : ''],
     ['Observaciones', r.OBSERVACIONES], ['Estado', r.ESTADO === 'REGISTRADA' ? (r.TIPO === 'VISITA' ? 'Cerrada' : 'Registrada') : r.ESTADO === 'SIN TERMINAR' ? 'Sin terminar' : r.ESTADO === 'PROGRAMADA' ? 'Programada (aún no hecha)' : r.ESTADO]];

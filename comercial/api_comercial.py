@@ -152,6 +152,7 @@ class Registro(BaseModel):
     datos: dict
     confirmar_solape: bool = False
     cerrar: bool = False   # botón «Cerrar visita»: la da por terminada
+    historico: bool = False  # llamada antigua: se desconoce la hora y no debe inventarse
 
 
 # Lo que tiene que estar relleno para poder cerrar una visita (darla por bien hecha).
@@ -291,12 +292,14 @@ def _correo_presupuesto(s, d, productos, cambio=False):
         return False, str(e)
 
 
-def _estado(d, cerrar, anterior=''):
+def _estado(d, cerrar, anterior='', historico=False):
     """Una visita queda SIN TERMINAR (se puede ir guardando) hasta que se pulsa «Cerrar visita»,
     que exige hora de entrada y de salida. Una visita ya cerrada sigue cerrada al editarla."""
     if d['TIPO'] == 'LLAMADA':
         # Las llamadas se guardan de una vez y llevan lo mismo que una visita terminada.
         faltan = [nombre.replace('entrada', 'inicio').replace('salida', 'fin') for campo, nombre in _faltan(d, anterior)]
+        if historico:
+            faltan = [nombre for campo, nombre in _faltan(d, anterior) if campo not in ('HORA_INICIO', 'HORA_FIN')]
         if faltan:
             raise HTTPException(status_code=400, detail='Para guardar la llamada falta: ' + ', '.join(faltan) + '.')
         return actividad.REGISTRADA
@@ -310,18 +313,19 @@ def _estado(d, cerrar, anterior=''):
     return actividad.SIN_TERMINAR
 
 
-def _comprobar_y_guardar(s, clave, d, id_registro=None, confirmar_solape=False, cerrar=False, anterior='', previo=None):
+def _comprobar_y_guardar(s, clave, d, id_registro=None, confirmar_solape=False, cerrar=False, anterior='', previo=None, historico=False):
     _comprobar_oferta(d)
-    estado = _estado(d, cerrar, anterior)
+    estado = _estado(d, cerrar, anterior, historico)
     if not confirmar_solape:
         cruzadas = actividad.solapes(clave, d, excluir_id=id_registro or '')
         if cruzadas:
             lista = '; '.join(f"{r['HORA_INICIO']}-{r['HORA_FIN']} {r['CLIENTE']}" for r in cruzadas)
             raise HTTPException(status_code=409, detail=f'SOLAPE|Este horario se cruza con: {lista}. ¿Guardar igualmente?')
     if id_registro:
-        registro = actividad.actualizar(clave, s.nombre, id_registro, {**d, 'ESTADO': estado})
+        registro = actividad.actualizar(clave, s.nombre, id_registro, {**d, 'ESTADO': estado,
+                                                                      'REGISTRO': 'HISTORICO' if historico else previo.get('REGISTRO', 'MANUAL')})
     else:
-        registro = actividad.crear(clave, s.nombre, d, estado=estado)
+        registro = actividad.crear(clave, s.nombre, d, estado=estado, registro='HISTORICO' if historico else 'MANUAL')
     registro['_aviso_oferta'] = _avisar_oferta(s, d, registro, previo)
     return registro
 
@@ -331,10 +335,16 @@ def crear_actividad(reg: Registro, s: Sesion = Depends(sesion_actual)):
     try:
         if not s.puede('registrar'):
             raise HTTPException(status_code=403, detail='Sin permiso para registrar actividad.')
+        if reg.historico and (s.rol != 'master' or reg.datos.get('TIPO', '').upper() != 'LLAMADA'):
+            raise HTTPException(status_code=403, detail='El registro histórico de llamadas está reservado a Máster.')
+        if s.rol != 'master':
+            reg.datos['ANOTADO_POR'] = ''
+        elif reg.datos.get('ANOTADO_POR'):
+            reg.datos['ANOTADO_POR'] = str(reg.datos['ANOTADO_POR']).strip()[:80]
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
-        registro = _comprobar_y_guardar(s, s.clave, d, confirmar_solape=reg.confirmar_solape, cerrar=reg.cerrar)
+        registro = _comprobar_y_guardar(s, s.clave, d, confirmar_solape=reg.confirmar_solape, cerrar=reg.cerrar, historico=reg.historico)
         return {'registro': registro, 'aviso_oferta': registro.pop('_aviso_oferta', None)}
     except Exception as e:
         _error(e)
@@ -349,10 +359,16 @@ def editar_actividad(id_registro: str, reg: Registro, s: Sesion = Depends(sesion
             raise HTTPException(status_code=403, detail='No puedes modificar la actividad de otra persona.')
         if r['ESTADO'] == actividad.ANULADA:
             raise HTTPException(status_code=409, detail='El registro está anulado.')
+        if reg.historico and (s.rol != 'master' or reg.datos.get('TIPO', '').upper() != 'LLAMADA'):
+            raise HTTPException(status_code=403, detail='El registro histórico de llamadas está reservado a Máster.')
+        if s.rol != 'master':
+            reg.datos['ANOTADO_POR'] = ''
+        elif reg.datos.get('ANOTADO_POR'):
+            reg.datos['ANOTADO_POR'] = str(reg.datos['ANOTADO_POR']).strip()[:80]
         d, errores = actividad.validar(reg.datos)
         if errores:
             raise HTTPException(status_code=400, detail=' '.join(errores))
-        registro = _comprobar_y_guardar(s, clave, d, id_registro, reg.confirmar_solape, reg.cerrar, r['ESTADO'], previo=r)
+        registro = _comprobar_y_guardar(s, clave, d, id_registro, reg.confirmar_solape, reg.cerrar, r['ESTADO'], previo=r, historico=reg.historico)
         return {'registro': registro, 'aviso_oferta': registro.pop('_aviso_oferta', None)}
     except Exception as e:
         _error(e)
