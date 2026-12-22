@@ -646,6 +646,16 @@ def todas_las_ventas():
     return por_cliente, version
 
 
+def filtro_clientes():
+    """Función que dice si una ficha de Pirineos es de un cliente. El grupo «PROVEEDORES» no basta para descartarla:
+    hay empresas que nos venden y también nos compran (Seuropa, Artesanía del Plástico...); si tienen ventas, son clientes."""
+    try:
+        ventas = todas_las_ventas()[0]
+    except Exception:
+        ventas = {}
+    return lambda c: c['grupo'].upper() != 'PROVEEDORES' or c['codigo'] in ventas
+
+
 def clientes_unicos(codigos):
     """Deja un solo código (el principal) por cliente."""
     vistos, lista = set(), []

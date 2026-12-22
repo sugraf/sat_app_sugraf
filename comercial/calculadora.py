@@ -28,7 +28,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from openpyxl import load_workbook
 from openpyxl.formula.translate import Translator
 
-from comercial import almacen, ofertas, pirineos
+from comercial import almacen, busqueda, ofertas, pirineos
 from comercial.usuarios import normalizar
 
 # openpyxl no entiende las listas desplegables «modernas» (x14) y las quitaría: se recuperan en _conservar_extensiones().
@@ -411,16 +411,8 @@ def _conservar_extensiones(original, nuevo):
 
 # ====================================================================== maestros
 def clientes(q, limite=25):
-    palabras = normalizar(q).split()
-    out = []
-    for c in pirineos.clientes().values():
-        if palabras and not all(p in normalizar(f"{c['codigo']} {c['nombre']} {c['nombre_comercial']} {c['poblacion']} {c['nif']}")
-                                for p in palabras):
-            continue
-        out.append(_cliente(c))
-        if len(out) >= limite:
-            break
-    return out
+    todos = list(pirineos.clientes().values())
+    return [_cliente(c) for c in (busqueda.buscar(todos, q) if normalizar(q) else todos)[:limite]]
 
 
 def _direccion(c):

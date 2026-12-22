@@ -21,7 +21,7 @@ from datetime import date
 
 from fastapi import HTTPException
 
-from comercial import actividad, analisis, geo, pirineos, sat
+from comercial import actividad, analisis, busqueda, geo, pirineos, sat
 from comercial.usuarios import normalizar
 
 logger = logging.getLogger('asistente_comercial')
@@ -123,18 +123,16 @@ def _cliente_valido(codigo):
 def _ejecutar(s, nombre, args):
     from comercial import api_comercial as api
     if nombre == 'buscar_clientes':
-        palabras = normalizar(args.get('texto', '')).split()
         mio = normalizar(s.pirineos)
         perfiles = analisis.perfiles_todos()
         res = []
-        for c in pirineos.clientes().values():
-            t = normalizar(f"{c['nombre']} {c['nombre_comercial']} {c['poblacion']} {c['codigo']}")
-            if palabras and all(p in t for p in palabras) and (not args.get('solo_mios') or c['comercial_norm'] == mio):
-                p = perfiles.get(c['codigo'], {})
-                res.append({'codigo': c['codigo'], 'nombre': c['nombre'], 'nombre_comercial': c['nombre_comercial'],
-                            'poblacion': c['poblacion'], 'comercial': c['comercial'], 'estado_compra': p.get('estado', 'sin_compras'),
-                            'ultima_compra': p.get('ultima', ''),
-                            'otros_codigos': [h for h in pirineos.codigos_hermanos(c['codigo']) if h != c['codigo']]})
+        for c in busqueda.buscar([c for c in pirineos.clientes().values() if not args.get('solo_mios') or c['comercial_norm'] == mio],
+                                 args.get('texto', '')):
+            p = perfiles.get(c['codigo'], {})
+            res.append({'codigo': c['codigo'], 'nombre': c['nombre'], 'nombre_comercial': c['nombre_comercial'],
+                        'poblacion': c['poblacion'], 'comercial': c['comercial'], 'estado_compra': p.get('estado', 'sin_compras'),
+                        'ultima_compra': p.get('ultima', ''),
+                        'otros_codigos': [h for h in pirineos.codigos_hermanos(c['codigo']) if h != c['codigo']]})
         return {'total': len(res), 'clientes': res[:10]}
     if nombre == 'ficha_cliente':
         c = _cliente_valido(args.get('codigo'))

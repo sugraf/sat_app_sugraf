@@ -72,8 +72,9 @@ def candidatos(nombre, limite=8):
     buscadas = _palabras(nombre)
     comp = _compacto(nombre)
     encontrados = {}
+    es_cliente = pirineos.filtro_clientes()
     for c in cl.values():
-        if c['grupo'].upper() == 'PROVEEDORES':
+        if not es_cliente(c):
             continue
         if buscadas:
             ok = buscadas <= _palabras(c['nombre']) or buscadas <= _palabras(c['nombre_comercial'])

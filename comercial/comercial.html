@@ -584,23 +584,130 @@ function menuNuevo() { nuevaActividad('VISITA'); }
 function cargarClientes() {
   if (CLIENTES) return Promise.resolve(CLIENTES);
   if (!clientesCargando) {
-    clientesCargando = api('/clientes').then(d => (CLIENTES = d.clientes)).catch(async e => {
-      clientesCargando = null;
-      document.getElementById('cli-lista').innerHTML = `<div class="aviso">${esc(e.message)}</div>`;
+    clientesCargando = api('/clientes').then(d => { errorClientes = ''; return (CLIENTES = d.clientes); }).catch(async e => {
+      clientesCargando = null; errorClientes = e.message;
       CLIENTES = null; return [];
     });
   }
   return clientesCargando;
 }
 
+// ---- buscador de clientes: el mismo criterio en todas las pantallas (y en comercial/busqueda.py: si se cambia aquí,
+// cambiarlo allí). Da igual el orden, las tildes, los puntos, los guiones, la «S.L.» final y si va junto o separado;
+// si no sale ninguno, se enseñan los de nombre parecido.
+const FORMAS_BUSCA = new Set('SA SL SLU SAU SLL SAL SLNE SC SCP SCOOP SCL CB COOP SLP SRC S L A U C'.split(' '));
+const ENLACES_BUSCA = new Set('DE DEL LA EL LOS LAS Y E I EN'.split(' '));
+function limpioBusca(t) { return norm(t).replace(/(^|[^A-Z0-9])Mª/g, '$1MARIA ').replace(/[^A-Z0-9]+/g, ' ').trim(); }
+function palabrasBusca(t) {   // las siglas con puntos valen sueltas y juntas (I.D.E.A. -> I D E A IDEA)
+  const siglas = norm(t).replace(/\b([A-Z0-9])\.(?=[A-Z0-9]\b)/g, '$1');
+  return [...new Set((limpioBusca(t) + ' ' + limpioBusca(siglas)).split(' ').filter(Boolean))];
+}
+function sonidoBusca(p) {   // la palabra «como suena», para que las faltas habituales no impidan encontrarla
+  return p.replace(/(^|[^C])H/g, '$1').replace(/LL/g, 'Y').replace(/[VW]/g, 'B').replace(/Z/g, 'S').replace(/C(?=[EI])/g, 'S')
+    .replace(/G(?=[EI])/g, 'J').replace(/QU?|C(?!H)/g, 'K').replace(/(.)\1+/g, '$1');
+}
+function distanciaBusca(a, b, max) {   // letras de diferencia (cambiada, de más, de menos o dos cruzadas)
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let previa2 = [], previa = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const fila = [i];
+    for (let j = 1; j <= b.length; j++) {
+      let d = Math.min(previa[j] + 1, fila[j - 1] + 1, previa[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, previa2[j - 2] + 1);
+      fila.push(d);
+    }
+    previa2 = previa; previa = fila;
+  }
+  return Math.min(previa[b.length], max + 1);
+}
+function consultaBusca(q) {
+  const todas = limpioBusca(q).split(' ').filter(Boolean), palabras = todas.slice();
+  while (palabras.length > 1 && FORMAS_BUSCA.has(palabras[palabras.length - 1])) palabras.pop();
+  const utiles = palabras.filter(p => !ENLACES_BUSCA.has(p));
+  return {palabras: utiles.length ? utiles : palabras, frase: palabras.join(' '), junto: palabras.join(''), todo: todas.join('')};
+}
+function indiceBusca(nombres, resto = [], codigo = '', nif = '') {
+  const nombre = [...new Set(nombres.flatMap(palabrasBusca))], con = nombres.filter(Boolean).map(limpioBusca);
+  return {nombre, texto: [...nombre, ...resto.flatMap(palabrasBusca), codigo, limpioBusca(nif)].join(' '), frases: con,
+          juntos: con.map(n => n.replace(/ /g, '')), codigo: String(codigo), nif: limpioBusca(nif).replace(/ /g, '')};
+}
+function puntosBusca(x, c) {   // lo bien que encaja (0 = lo que más) o null si no encaja
+  if (!c.palabras.length) return 9;
+  if (c.todo === x.codigo || c.todo === x.nif) return 0;
+  const junto = c.junto.length >= 4 && x.juntos.some(j => j.includes(c.junto));
+  if (!junto && !(c.todo.length >= 5 && x.nif.includes(c.todo)) &&
+      !c.palabras.every(p => x.texto.includes(p) || (p.length >= 5 && x.juntos.some(j => j.includes(p))))) return null;
+  if (x.frases.some(f => f.startsWith(c.frase))) return 1;
+  if (junto) return 2;
+  if (c.palabras.every(p => x.nombre.some(n => n.startsWith(p)))) return 3;
+  return c.palabras.every(p => (' ' + x.texto).includes(' ' + p)) ? 4 : 5;
+}
+function parecidoBusca(x, c) {   // letras de diferencia con un nombre parecido, o null si no se parece
+  if (!c.palabras.some(p => p.length >= 4 && !/\d/.test(p))) return null;
+  let total = 0;
+  if (!x.sonidos) x.sonidos = x.nombre.map(n => [n, sonidoBusca(n)]);
+  for (const p of c.palabras) {
+    if (x.texto.includes(p)) continue;
+    const s = sonidoBusca(p);
+    if (s.length < 4 || /\d/.test(p)) return null;
+    const max = s.length >= 8 ? 2 : 1;
+    let mejor = max + 1;
+    for (const [n, son] of x.sonidos) for (const [a, t] of [[s, son], [p, n]])
+      if (t.length >= 4) mejor = Math.min(mejor, distanciaBusca(a, t, max), distanciaBusca(a, t.slice(0, a.length), max));
+    if (mejor > max) return null;
+    total += mejor;
+  }
+  return total;
+}
+const indiceCliente = c => c._busca || (c._busca = indiceBusca([c.nombre, c.nombre_comercial], [c.poblacion, c.provincia], c.codigo, c.nif));
+// Clientes que encajan con lo escrito: primero los que mejor encajan y, a igualdad, los suyos.
+// Si solo hay nombres parecidos, la lista lleva .parecidos = true.
 function filtrarClientes(q, soloMios) {
-  const palabras = norm(q).split(/\s+/).filter(Boolean);
-  return (CLIENTES || []).filter(c => {
-    if (soloMios && !c.mio) return false;
-    if (!palabras.length) return true;
-    const t = norm(`${c.nombre} ${c.nombre_comercial} ${c.poblacion} ${c.provincia} ${c.codigo}`);
-    return palabras.every(p => t.includes(p));
-  });
+  const c = consultaBusca(q), base = (CLIENTES || []).filter(x => !soloMios || x.mio);
+  if (!c.palabras.length) return base.filter(x => !x.proveedor);
+  const medir = f => base.map(x => [f(indiceCliente(x), c), x]).filter(r => r[0] !== null)
+    .sort((a, b) => a[0] - b[0] || (b[1].mio ? 1 : 0) - (a[1].mio ? 1 : 0)).map(r => r[1]);
+  const exactos = medir(puntosBusca);
+  if (exactos.length) return exactos;
+  const lista = medir(parecidoBusca);
+  lista.parecidos = lista.length > 0;
+  return lista;
+}
+// Para las listas ya calculadas (cartera, a recuperar), que solo llevan el código principal del cliente: se busca también
+// por el nombre comercial y por los nombres de sus otros códigos de Pirineos.
+function filtrarCartera(lista, q) {
+  const c = consultaBusca(q);
+  if (!c.palabras.length) return lista;
+  const porCodigo = new Map((CLIENTES || []).map(x => [x.codigo, x]));
+  const indices = x => { const p = porCodigo.get(x.codigo), cods = [x.codigo, ...((p && p.otros_codigos) || x.otros_codigos || [])];
+    return [x, ...cods.map(k => porCodigo.get(k)).filter(Boolean)].map(indiceCliente); };
+  return lista.filter(x => indices(x).some(i => puntosBusca(i, c) !== null));
+}
+// Lo que se busca y no está en el filtro elegido se enseña debajo: el comercial no tiene que ir a «Buscar en todos».
+function htmlFueraDelFiltro(q, mostrados) {
+  if (!limpioBusca(q)) return '';
+  if (!CLIENTES) return avisoSinClientes();
+  const ya = new Set();
+  const porCodigo = new Map(CLIENTES.map(x => [x.codigo, x]));
+  mostrados.forEach(x => [x.codigo, ...((porCodigo.get(x.codigo) || {}).otros_codigos || [])].forEach(k => ya.add(k)));
+  const todos = filtrarClientes(q, false);
+  if (todos.parecidos && mostrados.length) return '';
+  const resto = todos.filter(x => !ya.has(x.codigo)), max = 40;
+  if (!resto.length) return '';
+  return `<div class="t-small" style="margin:14px 2px 10px;">${todos.parecidos ? 'No hay ninguno con ese nombre exacto. Parecidos, en todos los clientes:' : 'Otros clientes que coinciden, fuera de este filtro:'}</div>` +
+    resto.slice(0, max).map(c => filaCliente(c, 'abrirFicha')).join('') +
+    (resto.length > max ? `<div class="empty">${resto.length - max} más: afina la búsqueda.</div>` : '');
+}
+let errorClientes = '';
+function avisoSinClientes() {
+  return `<div class="aviso">No se ha podido cargar la lista de clientes${errorClientes ? ': ' + esc(errorClientes) : '.'}
+    <button class="btn btn-ghost btn-sm" type="button" style="margin-top:8px;" onclick="reintentarClientes()">Reintentar</button></div>`;
+}
+async function reintentarClientes() {
+  const enHoja = document.getElementById('sh-cliente').classList.contains('show');
+  document.getElementById(enHoja ? 'pick-lista' : 'cli-lista').innerHTML = '<div class="empty">Cargando clientes...</div>';
+  await cargarClientes();
+  if (enHoja) pintarPicker(); else pintarClientes();
 }
 
 // Marcas de alerta de un cliente: incidencias abiertas, avisos del SAT abiertos y «no visitar».
@@ -613,7 +720,7 @@ function badgesAlerta(a, noVisitar) {
 function filaCliente(c, accion) {
   const est = c.estado === 'dormido' ? '<span class="badge bad">Dormido</span>' : c.estado === 'en_riesgo' ? '<span class="badge warn">En riesgo</span>' : '';
   return `<div class="card click" onclick="${accion}('${esc(c.codigo)}')">
-    <div class="row between" style="align-items:flex-start;"><div class="t-strong">${esc(c.nombre)}</div><span class="row wrap" style="gap:4px; justify-content:flex-end;">${badgesAlerta(c.alertas, c.no_visitar)}${est}${c.mio ? `<span class="badge ok">${esc(YO.nombre)}</span>` : ''}</span></div>
+    <div class="row between" style="align-items:flex-start;"><div class="t-strong">${esc(c.nombre)}</div><span class="row wrap" style="gap:4px; justify-content:flex-end;">${badgesAlerta(c.alertas, c.no_visitar)}${c.proveedor ? '<span class="badge">Proveedor</span>' : ''}${est}${c.mio ? `<span class="badge ok">${esc(YO.nombre)}</span>` : ''}</span></div>
     <div class="t-small">${esc([c.nombre_comercial, c.poblacion, c.provincia].filter(Boolean).join(' · '))}</div>
     <div class="t-small">${c.comercial ? 'Comercial: ' + esc(c.comercial) : 'Sin comercial asignado'}${c.ultima_compra ? ' · Última compra ' + fechaCorta(c.ultima_compra) : ''}</div>
   </div>`;
@@ -622,36 +729,50 @@ function filaCliente(c, accion) {
 // Filtros de la pantalla Clientes: control de visitas de la cartera, a recuperar y búsqueda en todos.
 let filtroClientes = 'cartera', RECUPERAR = null, CONTROL = null;   // al entrar: su cartera (Master: buscar en todos; ver arranque)
 const FILTROS_CLIENTES = [['cartera', 'Mi cartera'], ['toca', 'Toca visitar'], ['demasiado', 'Visitados de más'], ['recuperar', 'A recuperar'], ['todos', 'Buscar en todos']];
+let _turnoCli = 0;   // cada vez que se pinta la lista: si mientras cargaba se ha cambiado de filtro o de búsqueda, vale la última
 async function pintarClientes() {
+  const turno = ++_turnoCli;
   // Master: «Buscar en todos» delante (es su opción por defecto); comerciales: «Mi cartera» delante.
   const filtrosCli = YO.rol === 'master' ? [...FILTROS_CLIENTES.filter(f => f[0] === 'todos'), ...FILTROS_CLIENTES.filter(f => f[0] !== 'todos')] : FILTROS_CLIENTES;
   document.getElementById('cli-filtros').innerHTML = filtrosCli.map(([k, t]) =>
     `<button class="chip ${filtroClientes === k ? 'on' : ''}" onclick="filtroClientes='${k}'; pintarClientes()">${YO.rol === 'master' && k === 'cartera' ? 'Carteras' : t}</button>`).join('');
-  if (filtroClientes === 'recuperar') return pintarRecuperar();
+  if (filtroClientes === 'recuperar') return pintarRecuperar(turno);
   if (filtroClientes === 'todos') {
     if (!CLIENTES) { document.getElementById('cli-lista').innerHTML = '<div class="empty">Cargando clientes...</div>'; await cargarClientes(); }
+    if (turno !== _turnoCli) return;
+    if (!CLIENTES) { document.getElementById('cli-lista').innerHTML = avisoSinClientes(); return; }
     const lista = filtrarClientes(document.getElementById('cli-q').value, false), max = 60;
     document.getElementById('cli-lista').innerHTML = lista.length
-      ? lista.slice(0, max).map(c => filaCliente(c, 'abrirFicha')).join('') + (lista.length > max ? `<div class="empty">${lista.length - max} más: afina la búsqueda.</div>` : '')
+      ? (lista.parecidos ? '<div class="t-small" style="margin:4px 2px 10px;">No hay ninguno con ese nombre exacto. Parecidos:</div>' : '') + lista.slice(0, max).map(c => filaCliente(c, 'abrirFicha')).join('') + (lista.length > max ? `<div class="empty">${lista.length - max} más: afina la búsqueda.</div>` : '')
       : '<div class="empty">No hay clientes con esa búsqueda.</div>';
     return;
   }
-  return pintarControl();
+  return pintarControl(turno);
 }
 
-async function pintarControl() {
+let _pideControl = null, _pideRecuperar = null;   // peticiones en marcha: teclear mientras carga no las repite
+async function pintarControl(turno) {
   const cont = document.getElementById('cli-lista'), com = filtroComercial('cli-comercial');
   if (!CONTROL || CONTROL.com !== com) {
     cont.innerHTML = '<div class="empty">Calculando...</div>';
-    try { CONTROL = {com, ...(await api('/control' + (com ? '?comercial=' + encodeURIComponent(com) : '')))}; }
-    catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+    if (!_pideControl || _pideControl.com !== com) {
+      const p = _pideControl = {com, datos: api('/control' + (com ? '?comercial=' + encodeURIComponent(com) : ''))};
+      p.datos.catch(() => {}).finally(() => { if (_pideControl === p) _pideControl = null; });
+    }
+    let datos;
+    try { datos = await _pideControl.datos; }
+    catch (e) { if (turno === _turnoCli) cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+    if (turno !== _turnoCli) return;
+    CONTROL = {com, ...datos};
   }
-  const palabras = norm(document.getElementById('cli-q').value).split(/\s+/).filter(Boolean);
-  let lista = CONTROL.clientes.filter(c => palabras.every(p => norm(c.nombre + ' ' + c.poblacion + ' ' + c.codigo).includes(p)));
+  const q = document.getElementById('cli-q').value;
+  if (limpioBusca(q) && !CLIENTES) { cont.innerHTML = '<div class="empty">Cargando clientes...</div>'; await cargarClientes(); if (turno !== _turnoCli) return; }
+  let lista = filtrarCartera(CONTROL.clientes, q);
   if (filtroClientes === 'toca') lista = lista.filter(c => c.estado === 'toca' || c.estado === 'pronto');
   if (filtroClientes === 'demasiado') lista = lista.filter(c => c.estado === 'demasiado');
   const textos = {toca: 'No hay clientes a los que toque visitar.', demasiado: 'Ningún cliente se está visitando de más.', cartera: 'No hay clientes en la cartera.'};
   const etiqueta = {toca: ['bad', 'Toca visitar'], pronto: ['', 'Pronto'], demasiado: ['warn', 'De más'], ok: ['ok', 'Al día'], no_visitar: ['', 'No visitar']};
+  const fuera = htmlFueraDelFiltro(q, lista);
   cont.innerHTML = `<div class="aviso info">${esc(CONTROL.criterio)}</div>` + (lista.length ? lista.slice(0, 120).map(c => `
     <div class="card click estado-${c.estado}" onclick="abrirFicha('${esc(c.codigo)}')">
       <div class="row between" style="align-items:flex-start;"><span class="t-strong">${esc(c.nombre)}</span><span class="row wrap" style="gap:4px; justify-content:flex-end;">${badgesAlerta(c.alertas)}<span class="badge ${etiqueta[c.estado][0]}">${etiqueta[c.estado][1]}</span></span></div>
@@ -659,24 +780,32 @@ async function pintarControl() {
       <div class="t-small">Última visita: ${c.ultima_visita ? fechaCorta(c.ultima_visita) + ` (hace ${c.dias_sin_visita} días)` : 'ninguna registrada'} · ${c.visitas_90d} en 90 días${c.telefonico ? ` · ${c.llamadas_90d} llamada${c.llamadas_90d === 1 ? '' : 's'}` : ''}</div>
       ${c.texto ? `<div class="t-small" style="margin-top:4px; color:${c.estado === 'toca' ? '#fca5a5' : c.estado === 'demasiado' ? '#fde68a' : 'var(--accent)'}">${esc(c.texto)}</div>` : ''}
     </div>`).join('') + (lista.length > 120 ? `<div class="empty">${lista.length - 120} más: usa el buscador.</div>` : '')
-    : `<div class="empty">${textos[filtroClientes] || 'Sin resultados.'}</div>`);
+    : `<div class="empty">${limpioBusca(q) ? 'Ninguno en este filtro con esa búsqueda.' : textos[filtroClientes] || 'Sin resultados.'}</div>`) + fuera;
 }
 function abrirFicha(codigo){ location.hash = 'ficha/' + encodeURIComponent(codigo); }
 
-async function pintarRecuperar() {
+async function pintarRecuperar(turno) {
   const cont = document.getElementById('cli-lista');
   if (!RECUPERAR) {
     cont.innerHTML = '<div class="empty">Calculando...</div>';
     const com = filtroComercial('cli-comercial');
-    try { RECUPERAR = await api('/recuperar' + (com ? '?comercial=' + encodeURIComponent(com) : '')); } catch (e) { cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+    if (!_pideRecuperar || _pideRecuperar.com !== com) {
+      const p = _pideRecuperar = {com, datos: api('/recuperar' + (com ? '?comercial=' + encodeURIComponent(com) : ''))};
+      p.datos.catch(() => {}).finally(() => { if (_pideRecuperar === p) _pideRecuperar = null; });
+    }
+    let datos;
+    try { datos = await _pideRecuperar.datos; } catch (e) { if (turno === _turnoCli) cont.innerHTML = `<div class="aviso">${esc(e.message)}</div>`; return; }
+    if (turno !== _turnoCli) return;
+    RECUPERAR = datos;
   }
-  const palabras = norm(document.getElementById('cli-q').value).split(/\s+/).filter(Boolean);
-  const lista = RECUPERAR.clientes.filter(c => palabras.every(p => norm(c.nombre + ' ' + c.poblacion).includes(p)));
+  const q = document.getElementById('cli-q').value;
+  if (limpioBusca(q) && !CLIENTES) { cont.innerHTML = '<div class="empty">Cargando clientes...</div>'; await cargarClientes(); if (turno !== _turnoCli) return; }
+  const lista = filtrarCartera(RECUPERAR.clientes, q);
   cont.innerHTML = `<div class="aviso info">${esc(RECUPERAR.criterio)} Ordenados por lo que compraban.</div>` + (lista.length ? lista.slice(0, 80).map(c => `
     <div class="card click borde-${c.estado === 'dormido' ? 'rojo' : 'ambar'}" onclick="abrirFicha('${esc(c.codigo)}')">
       <div class="row between"><span class="t-strong">${esc(c.nombre)}</span>${c.estado === 'dormido' ? '<span class="badge bad">Dormido</span>' : '<span class="badge warn">En riesgo</span>'}</div>
       <div class="t-small">${esc(c.poblacion)}${YO.permisos.ver_todos ? ' · ' + esc(c.comercial || 'sin comercial') : ''} · compraba ${eur(c.compraba_al_anio)}/año · última ${fechaCorta(c.ultima)}</div>
-      <div class="t-small" style="margin-top:4px;color:#fde68a">${esc(c.motivo)}</div></div>`).join('') : '<div class="empty">No hay clientes a recuperar con ese filtro.</div>');
+      <div class="t-small" style="margin-top:4px;color:#fde68a">${esc(c.motivo)}</div></div>`).join('') : '<div class="empty">No hay clientes a recuperar con ese filtro.</div>') + htmlFueraDelFiltro(q, lista);
 }
 
 // --- selector de cliente (para visitas, llamadas y precios)
@@ -689,20 +818,27 @@ async function elegirCliente(callback, permitirOtro = true) {
   document.getElementById('pick-lista').dataset.otro = permitirOtro ? '1' : '';
   abrirHoja('sh-cliente');
   await cargarClientes();
-  pintarPicker();
+  pintarPicker();   // si no se ha podido cargar, lo dice y deja reintentar
   setTimeout(() => document.getElementById('pick-q').focus(), 80);
 }
 function pintarPicker() {
   const q = document.getElementById('pick-q').value.trim();
   const soloMios = document.getElementById('pick-mios').checked;
-  let lista = filtrarClientes(q, soloMios).slice(0, 40);
+  const nota = t => `<div class="t-small" style="margin:4px 2px 10px;">${t}</div>`;
+  const filas = l => l.slice(0, 40).map(c => filaCliente(c, 'pickElegido')).join('') + (l.length > 40 ? `<div class="empty">${l.length - 40} más: afina la búsqueda.</div>` : '');
   let html = '';
-  if (soloMios && q && !lista.length) {
-    // No está entre los suyos: se enseñan los del resto de comerciales.
-    lista = filtrarClientes(q, false).slice(0, 40);
-    if (lista.length) html += '<div class="t-small" style="margin:4px 2px 10px;">No está entre tus clientes; resultados de todos:</div>';
+  if (!CLIENTES) html = clientesCargando ? '<div class="empty">Cargando clientes...</div>' : avisoSinClientes();
+  else if (!limpioBusca(q)) html = filas(filtrarClientes('', soloMios));
+  else {
+    const todos = filtrarClientes(q, false);
+    if (todos.parecidos) html += nota('No hay ninguno con ese nombre exacto. Parecidos:');
+    if (soloMios) {
+      // Primero los suyos y debajo, siempre, los del resto: si no, un cliente de otro comercial (o sin asignar) no se ve.
+      const mios = todos.filter(c => c.mio), resto = todos.filter(c => !c.mio);
+      html += filas(mios);
+      if (resto.length) html += nota(mios.length ? 'Otros clientes que coinciden (no son tuyos):' : 'No está entre tus clientes; resultados de todos:') + filas(resto);
+    } else html += filas(todos);
   }
-  html += lista.map(c => filaCliente(c, 'pickElegido')).join('');
   if (document.getElementById('pick-lista').dataset.otro && q)
     html += `<div class="card click" onclick="pickOtro()"><div class="t-strong">+ Usar «${esc(q)}»</div><div class="t-small">Cliente potencial o no dado de alta en Pirineos</div></div>`;
   document.getElementById('pick-lista').innerHTML = html || '<div class="empty">Escribe el nombre del cliente.</div>';
@@ -2643,7 +2779,7 @@ function refrescarSeg() {
 }
 const buscarOfertaSeg = id => (SEG_FICHA && SEG_FICHA.ofertas.find(x => x.id === id)) || (SEG && SEG.ofertas.find(x => x.id === id));
 const validezSeg = () => (SEG || SEG_FICHA || {}).validez_dias || 30;
-const textoSeg = partes => norm(partes.filter(Boolean).join(' '));
+const textoSeg = partes => indiceBusca([partes[0] || ''], partes.slice(1).filter(Boolean));   // el primero es siempre el cliente
 const diasDesde = iso => iso ? Math.floor((new Date(hoyISO()) - new Date(String(iso).slice(0, 10))) / 864e5) : 0;
 function inicioSemanaISO() { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDe(d); }
 const inicioMesISO = () => hoyISO().slice(0, 8) + '01';
@@ -2677,8 +2813,8 @@ function enTiempo(x, t) {
 function pintarSeg(ctx) {
   const S = ctx === 'fseg' ? SEG_FICHA : SEG, f = FILTROS_SEG[ctx], cont = document.getElementById(ctx + '-lista');
   if (!S || !cont) return;
-  const palabras = norm(f.q).split(/\s+/).filter(Boolean);
-  const todos = elementosSeguimiento(S, ctx === 'fseg').filter(x => palabras.every(w => x.texto.includes(w)));
+  const buscado = consultaBusca(f.q);
+  const todos = elementosSeguimiento(S, ctx === 'fseg').filter(x => puntosBusca(x.texto, buscado) !== null);
   const deLinea = todos.filter(x => f.linea === 'todas' || x.linea === f.linea);
   const deTipo = deLinea.filter(x => f.tipo === 'todo' || x.tipo === f.tipo);
   const chip = (activo, onclick, texto) => `<button class="chip ${activo ? 'on' : ''}" onclick="${onclick}">${texto}</button>`;

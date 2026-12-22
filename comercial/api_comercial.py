@@ -14,6 +14,7 @@ import os
 import sys
 import io
 import json
+import logging
 import re
 import threading
 import time
@@ -27,7 +28,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.append(ROOT_DIR)
 
-from comercial import actividad, analisis, control, correo, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
+from comercial import actividad, analisis, busqueda, control, correo, documentos, geo, incidencias, notificaciones, ofertas, pedidos, pirineos, sat  # noqa: E402
 from comercial.usuarios import (USUARIOS, Sesion, clave_por_nombre, comerciales, comprobar_clave,  # noqa: E402
                                 crear_token, normalizar, sesion_actual)
 
@@ -952,17 +953,24 @@ def listar_clientes(s: Sesion = Depends(sesion_actual)):
     """Listado ligero de clientes para el buscador del móvil."""
     try:
         mio = normalizar(s.pirineos)
-        perfiles = analisis.perfiles_todos()
         cl = pirineos.clientes()
+        # Las ventas y las frecuencias solo ponen etiquetas (última compra, dormido, no visitar): si uno de esos ficheros
+        # falla, los clientes se tienen que poder buscar igual.
+        def opcional(leer):
+            try:
+                return leer()
+            except Exception:
+                logging.exception('Listado de clientes: no se ha podido leer %s', leer.__name__)
+                return {}
+        perfiles = opcional(analisis.perfiles_todos)
+        es_cliente = pirineos.filtro_clientes()
         alertas = alertas_por_cliente()
-        cad = control.cadencias()
+        cad = opcional(control.cadencias)
         lista = []
-        for c in pirineos.clientes().values():
-            if c['grupo'].upper() == 'PROVEEDORES':
-                continue
+        for c in cl.values():
             lista.append({
                 'codigo': c['codigo'], 'nombre': c['nombre'], 'nombre_comercial': c['nombre_comercial'],
-                'poblacion': c['poblacion'], 'provincia': c['provincia'], 'comercial': c['comercial'],
+                'poblacion': c['poblacion'], 'provincia': c['provincia'], 'nif': c['nif'], 'comercial': c['comercial'],
                 'mio': bool(mio) and any(cl[h]['comercial_norm'] == mio for h in pirineos.codigos_hermanos(c['codigo']) if h in cl),
                 'otros_codigos': [h for h in pirineos.codigos_hermanos(c['codigo']) if h != c['codigo']],
                 'alertas': alertas.get(pirineos.principal(c['codigo'])),
@@ -970,6 +978,7 @@ def listar_clientes(s: Sesion = Depends(sesion_actual)):
                 'ultima_compra': perfiles.get(c['codigo'], {}).get('ultima', ''),
                 'estado': perfiles.get(c['codigo'], {}).get('estado', 'sin_compras'),
                 'ubicado': geo.coordenadas_cliente(c) is not None,
+                'proveedor': not es_cliente(c),   # solo sale si se busca por su nombre
             })
         lista.sort(key=lambda c: c['nombre'])
         return {'clientes': lista}
@@ -1228,10 +1237,10 @@ def _filtro_cartera(s, comercial=''):
 
 def clientes_a_recuperar(s, comercial='', incluir_sin_compras=False):
     perfiles = analisis.perfiles_todos()
-    en_cartera = _filtro_cartera(s, comercial)
+    en_cartera, es_cliente = _filtro_cartera(s, comercial), pirineos.filtro_clientes()
     lista = []
     for c in pirineos.clientes().values():
-        if c['grupo'].upper() == 'PROVEEDORES' or pirineos.principal(c['codigo']) != c['codigo'] or not en_cartera(c):
+        if not es_cliente(c) or pirineos.principal(c['codigo']) != c['codigo'] or not en_cartera(c):
             continue
         p = perfiles.get(c['codigo'])
         if p and p['estado'] in ('dormido', 'en_riesgo'):
@@ -1340,8 +1349,9 @@ def candidatos_ruta(s, origen, radio_km=30, comercial='', solo_cartera=True):
             averias.setdefault(pirineos.principal(a['codigo']), []).append(a)
 
     resultado = []
+    es_cliente = pirineos.filtro_clientes()
     for c in pirineos.clientes().values():
-        if c['grupo'].upper() == 'PROVEEDORES' or pirineos.principal(c['codigo']) != c['codigo'] or not en_cartera(c):
+        if not es_cliente(c) or pirineos.principal(c['codigo']) != c['codigo'] or not en_cartera(c):
             continue
         pos = geo.coordenadas_cliente(c)
         dist = geo.distancia_km(origen, pos) if pos else None
@@ -1664,16 +1674,8 @@ class ResolucionSAT(Resolucion):
 def sat_buscar_clientes(q: str = '', usuario: str = ''):
     try:
         _usuario_sat(usuario)
-        palabras = normalizar(q).split()
-        if not palabras:
-            return {'clientes': []}
-        res = []
-        for c in pirineos.clientes().values():
-            t = normalizar(f"{c['nombre']} {c['nombre_comercial']} {c['poblacion']} {c['codigo']}")
-            if all(p in t for p in palabras) and c['grupo'].upper() != 'PROVEEDORES':
-                res.append({'codigo': c['codigo'], 'nombre': c['nombre'], 'nombre_comercial': c['nombre_comercial'],
-                            'poblacion': c['poblacion'], 'comercial': c['comercial']})
-        return {'clientes': res[:25]}
+        encontrados = busqueda.buscar(pirineos.clientes().values(), q)
+        return {'clientes': [{k: c[k] for k in ('codigo', 'nombre', 'nombre_comercial', 'poblacion', 'comercial')} for c in encontrados[:25]]}
     except Exception as e:
         _error(e)
 

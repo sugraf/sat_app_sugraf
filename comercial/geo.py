@@ -51,8 +51,9 @@ def pendientes():
     """Claves (código postal o población) de clientes españoles que aún no tienen coordenadas."""
     datos = _cargar()
     faltan = {}
+    es_cliente = pirineos.filtro_clientes()
     for c in pirineos.clientes().values():
-        if c['grupo'].upper() == 'PROVEEDORES' or not (c['cp'] or c['poblacion']):
+        if not es_cliente(c) or not (c['cp'] or c['poblacion']):
             continue
         k = clave(c['cp'], c['poblacion'], c['provincia'])
         if k not in datos:

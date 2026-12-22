@@ -339,9 +339,10 @@ def control_cartera(nombre_pirineos_comercial, visitas, inicio_uso=None, hoy=Non
     llamadas_cli = fechas_por_cliente(llamadas or [])
     cl = pirineos.clientes()
     lista, vistos = [], set()
+    es_cliente = pirineos.filtro_clientes()
     for c in cl.values():
         fuera = (c['comercial_norm'] in excluir) if excluir is not None else (c['comercial_norm'] != objetivo)
-        if fuera or c['grupo'].upper() == 'PROVEEDORES':
+        if fuera or not es_cliente(c):
             continue
         pr = pirineos.principal(c['codigo'])
         if pr in vistos:
