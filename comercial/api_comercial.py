@@ -1550,6 +1550,7 @@ class PeticionAsistente(BaseModel):
     mensaje: str = ''
     historial: list[Mensaje] = []
     contexto: dict = {}
+    personaje: str = ''                    # cayetano / cayetana
     web: bool = False                      # búsqueda en internet (bola del mundo)
     control: bool = False                  # el robot puede usar la app
     acciones: list[AccionPantalla] = []    # lo que admite la pantalla
@@ -1563,7 +1564,8 @@ def asistente(req: PeticionAsistente, s: Sesion = Depends(sesion_actual)):
         from comercial import asistente as ia
         return ia.responder(s, req.mensaje, [m.model_dump() for m in req.historial], req.contexto,
                             web=req.web, control=req.control, acciones=[a.model_dump() for a in req.acciones],
-                            continuar=req.continuar, resultados=[r.model_dump() for r in req.resultados])
+                            continuar=req.continuar, resultados=[r.model_dump() for r in req.resultados],
+                            personaje=req.personaje)
     except HTTPException:
         raise
     except Exception as e:
@@ -1577,6 +1579,48 @@ def asistente(req: PeticionAsistente, s: Sesion = Depends(sesion_actual)):
         else:
             detalle = str(e)
         raise HTTPException(status_code=503, detail=f'El asistente no está disponible ahora: {detalle}')
+
+
+# ---------------------------------------------------------------- contexto del asistente (contexto_bots.py)
+class NotaContexto(BaseModel):
+    id: str = ''
+    version: str = ''
+    titulo: str = ''
+    texto: str = ''
+
+
+class ActivoContexto(BaseModel):
+    activo: bool
+
+
+def _con_contexto(funcion):
+    import contexto_bots
+    try:
+        return funcion(contexto_bots) or {'ok': True}
+    except contexto_bots.ErrorContexto as e:
+        raise HTTPException(status_code=e.codigo, detail=str(e))
+    except Exception as e:
+        _error(e)
+
+
+@router.get('/contexto')
+def ver_contexto(s: Sesion = Depends(sesion_actual)):
+    return _con_contexto(lambda c: c.listar('comercial'))
+
+
+@router.post('/contexto')
+def guardar_contexto(d: NotaContexto, s: Sesion = Depends(sesion_actual)):
+    return _con_contexto(lambda c: c.guardar('comercial', d.titulo, d.texto, s.nombre, d.id, d.version))
+
+
+@router.post('/contexto/{id_doc}/activo')
+def activar_contexto(id_doc: str, d: ActivoContexto, s: Sesion = Depends(sesion_actual)):
+    return _con_contexto(lambda c: c.activar('comercial', id_doc, d.activo))
+
+
+@router.delete('/contexto/{id_doc}')
+def borrar_contexto(id_doc: str, s: Sesion = Depends(sesion_actual)):
+    return _con_contexto(lambda c: c.borrar('comercial', id_doc))
 
 
 # ---------------------------------------------------------------- incidencias de clientes

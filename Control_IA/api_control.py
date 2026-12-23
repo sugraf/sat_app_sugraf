@@ -30,9 +30,10 @@ from typing import List
 from fastapi import APIRouter, HTTPException
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
-from openai import OpenAI, APIError, AuthenticationError, RateLimitError, APIConnectionError, NotFoundError
+from openai import OpenAI, APIError, AuthenticationError, RateLimitError, APIConnectionError, NotFoundError, PermissionDeniedError
 from pydantic import BaseModel
 
+import contexto_bots
 from secretos import obtener as obtener_secreto
 from historicos.api_historicos import cargar_historico
 from Control_IA.rag import detectar_entidades, resumen_ambito, similares, texto_registro
@@ -49,9 +50,12 @@ if not logger.handlers:
 router = APIRouter()
 FOLDER_ID = "1nK7_foRIcGb9oasij7spOn0kOLQHmVYb"
 
-MODELO_IA = "gpt-6-luna"
-MAX_TOKENS_RESPUESTA = 3000  # incluye el razonamiento interno del modelo
-ESFUERZO_RAZONAMIENTO = "low"  # gpt-6-luna admite none / low; con más, gasta tokens pensando
+# Igual que en la app de escritorio (Javier, 23/12/2026): Sol en vez de Luna, unas 20 veces más caro por token. Con poco
+# razonamiento, para que en el móvil no tarde. Lo usan los dos bots (SAT y Comercial).
+MODELO_IA = "gpt-6.1-sol"
+MODELO_RESERVA = "gpt-6-luna"  # si la cuenta no tiene acceso a MODELO_IA
+MAX_TOKENS_RESPUESTA = 6000  # incluye el razonamiento interno del modelo
+ESFUERZO_RAZONAMIENTO = "low"
 MAX_TURNOS_HISTORIAL = 6
 MAX_LINEAS_AVISOS = 60
 MAX_ACCIONES = 30
@@ -105,6 +109,19 @@ def cliente_ia():
         _clientes_ia[clave] = OpenAI(api_key=clave)
     return _clientes_ia[clave]
 
+
+def crear_respuesta(cliente, parametros):
+    """Llama al modelo. Si la cuenta no tiene acceso a MODELO_IA sigue con el de reserva (cambia `parametros`)."""
+    global MODELO_IA
+    try:
+        return cliente.responses.create(**parametros)
+    except (NotFoundError, PermissionDeniedError):
+        if parametros.get("previous_response_id") or parametros["model"] == MODELO_RESERVA:
+            raise
+        parametros["model"] = MODELO_IA = MODELO_RESERVA
+        return cliente.responses.create(**parametros)
+
+
 NOMBRES_MODULO = {
     'inicio': 'Inicio (menú principal)',
     'generador': 'Introducir Aviso',
@@ -115,7 +132,7 @@ NOMBRES_MODULO = {
 }
 
 # Prompt fijo: no cambia entre peticiones para que OpenAI lo cachee.
-PROMPT_SISTEMA = """Eres el asistente técnico de Sugraf, empresa de servicio técnico (SAT) de maquinaria de artes gráficas: impresoras digitales, plotters, CTP, láseres, prensas, grapadoras, laminadoras, etc. Te usan técnicos (a menudo desde el móvil, en casa del cliente) y la oficina.
+PROMPT_SISTEMA = """Te llamas Cayetano y eres el asistente técnico de Sugraf, empresa de servicio técnico (SAT) de maquinaria de artes gráficas: impresoras digitales, plotters, CTP, láseres, prensas, grapadoras, laminadoras, etc. Te usan técnicos (a menudo desde el móvil, en casa del cliente) y la oficina.
 
 La aplicación tiene estos módulos:
 - Introducir Aviso (generador): se registra un aviso nuevo con fecha, hora, cliente, población, una o varias máquinas del cliente, descripción del problema y etiquetas (Nuevo, Urgente, Parado, Reclama, Presupuesto, Piezas, Garantía, Mantenimiento, Instalación, Revisar). Se guarda en "Avisos Sin Tratar".
@@ -125,7 +142,6 @@ La aplicación tiene estos módulos:
 - Manuales Técnicos (manuales): manuales de las máquinas (PDF y manuales online) de la carpeta "Manuales tecnicos" de Drive, organizados por marca y modelo, filtrando por cliente (sus máquinas de Maquinas.xlsx), marca, máquina/modelo o nombre del manual. Puedes consultar el contenido de los manuales PDF de una máquina con consultar_manual.
 
 Reglas:
-- Responde en español, breve y práctico. Usa listas cortas con "- " y **negrita** solo para lo importante.
 - Usa únicamente la información del bloque CONTEXTO, de la conversación, de los resultados de las funciones de la app y, si la tienes, de la búsqueda en internet. Si algo no está, dilo claramente. Nunca inventes partes, fechas, clientes, piezas ni soluciones.
 - Los partes del histórico del CONTEXTO son una selección automática de los más parecidos, no el histórico completo. Para totales usa las líneas de resumen.
 - Cuando te describan un fallo, compáralo con los partes del histórico: primero los de la misma unidad, luego los del mismo modelo y después el resto. Resume qué se hizo y qué funcionó, citando nº de parte y fecha. Si no hay nada parecido, dilo; puedes proponer comprobaciones generales, pero indicando que son sugerencias tuyas y no salen del histórico.
@@ -150,7 +166,8 @@ Control de la aplicación (solo si tienes funciones de la app):
 - Guardar el parte, crear un aviso, asignar técnico o marcar Pirineos cambia datos reales: hazlo solo si el usuario lo pide expresamente (la app le pedirá confirmación). Antes de guardar, rellena los campos y comprueba el resultado.
 - No puedes cerrar avisos definitivos (necesitan las firmas) ni eliminar avisos: explica al usuario cómo hacerlo él.
 - Si una función devuelve un error, explícalo; no repitas la misma llamada.
-- Al terminar, resume en una o dos frases lo que has hecho y lo que le queda por hacer al usuario."""
+- Al terminar, resume en una o dos frases lo que has hecho y lo que le queda por hacer al usuario.
+""" + contexto_bots.ESTILO
 
 
 # ==========================================
@@ -236,6 +253,7 @@ class PeticionChat(BaseModel):
     mensaje: str = ''
     modulo: str = 'inicio'
     usuario: str = ''
+    personaje: str = ''          # cayetano / cayetana
     pantalla: dict = {}
     historial: List[MensajeChat] = []
     web: bool = False            # búsqueda en internet activada
@@ -460,7 +478,7 @@ def chat_ia(req: PeticionChat):
 
         parametros = dict(
             model=MODELO_IA,
-            instructions=PROMPT_SISTEMA,
+            instructions=contexto_bots.adaptar(PROMPT_SISTEMA, req.personaje) + contexto_bots.para_modelo("sat"),
             input=entrada,
             max_output_tokens=MAX_TOKENS_RESPUESTA,
             reasoning={"effort": ESFUERZO_RAZONAMIENTO},
@@ -475,7 +493,7 @@ def chat_ia(req: PeticionChat):
         estado = {'consultas': 0, 'paginas': []}
         fuentes, busquedas, resultados_servidor = [], 0, []
         for vuelta in range(MAX_VUELTAS_SERVIDOR):
-            respuesta = cliente_ia().responses.create(**parametros)
+            respuesta = crear_respuesta(cliente_ia(), parametros)
             texto, llamadas, fuentes_vuelta, busquedas_vuelta = leer_respuesta(respuesta)
             fuentes += [f for f in fuentes_vuelta if f not in fuentes]
             busquedas += busquedas_vuelta
@@ -528,6 +546,53 @@ def chat_ia(req: PeticionChat):
     except Exception as e:
         logger.error(f"Error en /chat:\n{traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==========================================
+# Contexto del bot del SAT (notas del equipo): sin contraseña, ver contexto_bots.py
+# ==========================================
+class NotaContexto(BaseModel):
+    id: str = ''
+    version: str = ''
+    titulo: str = ''
+    texto: str = ''
+    autor: str = ''
+
+
+class ActivoContexto(BaseModel):
+    activo: bool
+
+
+def _contexto(funcion):
+    try:
+        return funcion()
+    except contexto_bots.ErrorContexto as e:
+        raise HTTPException(status_code=e.codigo, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception:
+        logger.error(f"Error en el contexto:\n{traceback.format_exc()}")
+        raise HTTPException(status_code=500, detail="No se ha podido usar el contexto en Drive. Prueba otra vez.")
+
+
+@router.get("/contexto")
+def ver_contexto():
+    return _contexto(lambda: contexto_bots.listar('sat'))
+
+
+@router.post("/contexto")
+def guardar_contexto(d: NotaContexto):
+    return _contexto(lambda: contexto_bots.guardar('sat', d.titulo, d.texto, d.autor, d.id, d.version) or {"ok": True})
+
+
+@router.post("/contexto/{id_doc}/activo")
+def activar_contexto(id_doc: str, d: ActivoContexto):
+    return _contexto(lambda: contexto_bots.activar('sat', id_doc, d.activo) or {"ok": True})
+
+
+@router.delete("/contexto/{id_doc}")
+def borrar_contexto(id_doc: str):
+    return _contexto(lambda: contexto_bots.borrar('sat', id_doc) or {"ok": True})
 
 
 @router.get("/test-ia")

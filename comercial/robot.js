@@ -1,4 +1,4 @@
-// comercial/robot.js — Robot asistente de Sugraf Comercial (igual que el del SAT y el de la app de escritorio).
+// comercial/robot.js — Cayetano/Cayetana, asistente de Sugraf Comercial (igual que el del SAT y el de la app de escritorio).
 //
 // La página (comercial/comercial.html) define:
 //   - window.sugrafBotContexto = () => ({...}): lo que se ve en pantalla (vista, cliente, visita a medio rellenar...).
@@ -145,14 +145,8 @@
   estilo.textContent = css;
   document.head.appendChild(estilo);
 
-  const ROBOT = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <line x1="16" y1="3.5" x2="16" y2="7.5" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
-    <circle cx="16" cy="3.2" r="1.7" fill="#8fc4ec"/>
-    <rect x="6" y="8" width="20" height="16" rx="5" fill="#fff"/>
-    <rect x="3" y="13" width="3" height="6" rx="1.5" fill="#fff"/><rect x="26" y="13" width="3" height="6" rx="1.5" fill="#fff"/>
-    <circle cx="12" cy="15.5" r="2.2" fill="#2f6fb0"/><circle cx="20" cy="15.5" r="2.2" fill="#2f6fb0"/>
-    <path d="M12.5 20.2c1 .9 2.2 1.3 3.5 1.3s2.5-.4 3.5-1.3" stroke="#2f6fb0" stroke-width="1.6" stroke-linecap="round"/>
-    <rect x="11" y="25.5" width="10" height="3" rx="1.5" fill="#fff" opacity=".85"/></svg>`;
+  const BOT = window.SugrafBotComun;   // personaje, contexto y estética: Control_IA/bot_comun.js
+  const ROBOT = BOT.cara();
   const ICONO_ENVIAR = `<svg viewBox="0 0 24 24" fill="none"><path d="M4 12l15-7-5 15-2.5-6.5L4 12z" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
   const ICONO_MIC = (color) => `<svg viewBox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="11" rx="3" stroke="${color}" stroke-width="1.8"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" stroke="${color}" stroke-width="1.8" stroke-linecap="round"/></svg>`;
   const ICONO_MUNDO = `<svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.25" stroke="#a9bcd6"/><path d="M3.75 12h16.5M12 3.75c2.3 2.4 3.4 5.15 3.4 8.25S14.3 17.85 12 20.25C9.7 17.85 8.6 15.1 8.6 12S9.7 6.15 12 3.75Z" stroke="#8fc4ec"/></svg>`;
@@ -163,8 +157,8 @@
   const dock = document.createElement('div');
   dock.className = 'sbot-dock';
   dock.innerHTML = `
-    <button type="button" class="sbot-fab" title="Cayetano, asistente comercial" aria-label="Abrir a Cayetano">${ROBOT}</button>
-    <button type="button" class="sbot-switch" role="switch" aria-label="Control de Cayetano" title="Permite que Cayetano use la aplicación por ti">
+    <button type="button" class="sbot-fab" >${ROBOT}</button>
+    <button type="button" class="sbot-switch" role="switch" >
       <span class="sbot-pista"></span>
     </button>`;
   const fab = dock.querySelector('.sbot-fab');
@@ -174,8 +168,8 @@
   panel.className = 'sbot-panel';
   panel.innerHTML = `
     <div class="sbot-head">
-      <div class="sbot-avatar">${ROBOT}</div>
-      <div class="sbot-titulo"><strong>Cayetano</strong><small class="sbot-viendo"></small></div>
+      <button type="button" class="sbot-avatar" title="Cambiar entre Cayetano y Cayetana" aria-label="Cambiar entre Cayetano y Cayetana">${ROBOT}</button>
+      <div class="sbot-titulo"><strong></strong><small class="sbot-viendo"></small></div>
       <button type="button" class="sbot-web" aria-pressed="false"></button>
       <button type="button" class="sbot-nueva" title="Empezar una conversación nueva">Nueva</button>
       <button type="button" class="sbot-cerrar" aria-label="Cerrar">&times;</button>
@@ -260,10 +254,18 @@
     $viendo.textContent = 'Viendo: ' + (ctx.etiqueta ? `${v} · ${ctx.etiqueta}` : v) + (modos ? ` · ${modos}` : '');
   }
 
+  // Nombre del personaje elegido (Cayetano o Cayetana) en todos los sitios donde sale.
+  function pintarNombre() {
+    panel.querySelector('.sbot-titulo strong').textContent = BOT.nombre();
+    fab.title = `${BOT.nombre()}, tu asistente`;
+    fab.setAttribute('aria-label', `Abrir a ${BOT.nombre()}`);
+    $switch.setAttribute('aria-label', `Control de ${BOT.nombre()}`);
+  }
+
   function pintarModos() {
     $switch.setAttribute('aria-checked', modoControl ? 'true' : 'false');
-    $switch.title = modoControl ? 'Cayetano puede usar la aplicación (pulsa para desactivar)'
-                                : 'Permite que Cayetano use la aplicación por ti';
+    $switch.title = modoControl ? `${BOT.nombre()} puede usar la aplicación (pulsa para desactivar)`
+                                : `Permite que ${BOT.nombre()} use la aplicación por ti`;
     $web.classList.toggle('activo', modoWeb);
     $web.setAttribute('aria-pressed', modoWeb ? 'true' : 'false');
     $web.innerHTML = modoWeb ? ICONO_MUNDO_ACTIVO : ICONO_MUNDO;
@@ -297,7 +299,7 @@
     if (!conversacion.length) {
       const hola = document.createElement('div');
       hola.className = 'sbot-msg assistant';
-      hola.innerHTML = formatear(`Hola, ${usuario}. Soy Cayetano, el asistente comercial de Sugraf, y veo lo mismo que tú en **${VISTAS[vistaActual()]}**. Pregúntame por clientes, visitas, compras o precios; puedes escribirme o hablarme con el micrófono.` +
+      hola.innerHTML = formatear(`Hola, ${usuario}. Soy ${BOT.nombre()}, ${BOT.segun('el', 'la')} asistente comercial de Sugraf, y veo lo mismo que tú en **${VISTAS[vistaActual()]}**. Pregúntame por clientes, visitas, compras o precios; puedes escribirme o hablarme con el micrófono. Si hay algo que deba saber y no está en los datos, cuéntamelo en el botón del libro.` +
         (modoControl ? '\nEl **control** está activado: puedo usar la aplicación por ti.' : ''));
       $msgs.appendChild(hola);
       const sug = document.createElement('div');
@@ -400,7 +402,7 @@
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token()},
       body: JSON.stringify({
-        contexto: contexto(), web: modoWeb, control: modoControl,
+        contexto: contexto(), personaje: BOT.clave(), web: modoWeb, control: modoControl,
         acciones: modoControl ? catalogoAcciones() : [], ...extra,
       }),
     });
@@ -488,6 +490,7 @@
   }
 
   async function enviar(texto) {
+    extra.verChat();
     // Enviar corta el dictado (aunque ya se hubiera parado, puede quedar una frase en camino).
     if (texto === undefined) pararDictado(true);
     texto = (texto ?? $texto.value).trim();
@@ -528,7 +531,7 @@
     guardarPref(CLAVE_CONTROL, modoControl);
     if (!modoControl && trabajando) cancelado = true;
     pintarModos();
-    mostrarToast(modoControl ? 'Control activado: Cayetano puede usar la aplicación.' : 'Control desactivado.', 2500);
+    mostrarToast(modoControl ? `Control activado: ${BOT.nombre()} puede usar la aplicación.` : 'Control desactivado.', 2500);
     if (panel.classList.contains('abierto') || !conversacion.length) pintar();
   });
 
@@ -638,6 +641,12 @@
     actualizarCabecera();
     if (!conversacion.length && panel.classList.contains('abierto') && !trabajando) pintar();
   });
+  const extra = BOT.montar({
+    panel, api: '/api/comercial/contexto', cabeceras: () => ({'Authorization': 'Bearer ' + token()}),
+    aviso: 'Lo ven y lo usan todos los comerciales.',
+    alCambiar: () => { pintarNombre(); pintarModos(); pintar(); },
+  });
+  pintarNombre();
   pintarModos();
   window.SugrafBot = { abrir, cerrar, enviar, resaltar, escribir, pausa, olvidar: () => { conversacion = []; guardarConversacion(conversacion); } };
 })();

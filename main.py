@@ -2,7 +2,7 @@
 import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse, Response
 from generador.api_generador import router as generador_router
 from gestor.api_gestor import router as gestor_router
 from adjudicados.api_adjudicados import router as adjudicados_router
@@ -34,6 +34,15 @@ def get_html(path):
         with open(path, "r", encoding="utf-8") as f:
             return f.read()
     return f"Error: {path} no encontrado."
+
+def js_bot(carpeta, fichero):
+    """Código del bot de una app, con lo común de los dos (personaje, contexto y estética) delante."""
+    base = os.path.dirname(__file__)
+    partes = []
+    for ruta in (os.path.join(base, "Control_IA", "bot_comun.js"), os.path.join(base, carpeta, fichero)):
+        with open(ruta, "r", encoding="utf-8") as f:
+            partes.append(f.read())
+    return Response("\n".join(partes), media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 # Qué se abre en la dirección principal (https://satappsugraf.vercel.app/):
 #   "sat" -> la app del servicio técnico (como hasta ahora)
@@ -91,7 +100,7 @@ def view_comercial_antigua():
 
 @app.get("/comercial/robot.js")
 def get_robot_comercial():
-    return FileResponse(os.path.join(os.path.dirname(__file__), "comercial", "robot.js"), media_type="application/javascript")
+    return js_bot("comercial", "robot.js")
 
 @app.get("/comercial/calculadora.js")
 def get_calculadora_comercial():
@@ -124,7 +133,7 @@ def get_png(filename: str):
 
 @app.get("/chatbot.js")
 def get_chatbot_js():
-    return FileResponse(os.path.join(os.path.dirname(__file__), "Control_IA", "chatbot.js"), media_type="application/javascript")
+    return js_bot("Control_IA", "chatbot.js")
 
 @app.get("/{filename}.js")
 def get_js(filename: str):

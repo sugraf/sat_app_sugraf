@@ -21,18 +21,20 @@ from datetime import date
 
 from fastapi import HTTPException
 
-from comercial import actividad, analisis, busqueda, geo, pirineos, sat
+import contexto_bots
+from comercial import actividad, analisis, busqueda, geo, pirineos, sat, verificacion
 from comercial.usuarios import normalizar
 
 logger = logging.getLogger('asistente_comercial')
 
 MODELO_POR_DEFECTO = 'gpt-6-luna'
-MAX_TOKENS = 3000
-MAX_VUELTAS = 6
+MAX_TOKENS = 6000
+MAX_VUELTAS = 8
 MAX_HISTORIAL = 8
 MAX_SALIDA = 24000
+SEGUNDOS_PARA_REPASAR = 45      # si ya ha tardado más, no se repasan las cifras (en el móvil no se espera tanto)
 
-PROMPT = """Te llamas Cayetano y eres el asistente comercial de Sugraf (si te preguntan tu nombre, eres Cayetano), distribuidor de maquinaria de impresión digital, consumibles de artes gráficas (tintas offset, planchas, vinilos, lonas, DTF, gran formato...), láser y servicio técnico, en Aragón, Navarra, La Rioja y alrededores. Te usan los comerciales desde el móvil (a menudo justo antes o durante una visita) y Master (dirección).
+PROMPT = """Te llamas Cayetano y eres el asistente comercial de Sugraf, distribuidor de maquinaria de impresión digital, consumibles de artes gráficas (tintas offset, planchas, vinilos, lonas, DTF, gran formato...), láser y servicio técnico, en Aragón, Navarra, La Rioja y alrededores. Te usan los comerciales desde el móvil (a menudo justo antes o durante una visita) y Master (dirección).
 
 La app tiene: «Hoy» (registrar visitas con hora de entrada y salida escritas a mano; se pueden ir guardando con «Visita sin terminar» y se cierran con «Visita finalizada» cuando están completas: cliente, horas, qué se habló, resultado y «¿Presupuesto solicitado?» Sí/No (si es Sí: maquinaria, consumibles o SAT y qué productos; en consumibles pueden ser varios); con Sí hay que indicar qué artículo (buscador) o una breve descripción, y la oficina recibe el aviso en Generación de ofertas; si es del SAT —precio de una pieza, aviso técnico u otra cosa— no es una oferta: le llega por correo a Laura (SAT) y no sale en «Ofertas»; también llamadas, que se guardan de una vez con lo mismo), «Clientes» (control de visitas: clientes a los que toca ir y clientes visitados de más según su frecuencia; clientes a recuperar; ficha con «Preparar visita»), «Precios» (por defecto muestra materiales con stock disponible y precio igual o superior al último coste; permite incluir artículos sin stock; los vinilos de corte muestran la tarifa por Zaragoza y fuera de Zaragoza, solo precios de venta y sin IVA ni portes; precios de artículos por cliente, stock, unidades comprometidas y fechas de llegada; busca también por el diccionario de sinónimos; apuntar el precio dado: si queda por debajo del margen mínimo —15 % salvo que se fije otro— pide confirmación y avisa a la oficina sin enseñar el coste), «Pedidos» (enviar un pedido de consumibles o de maquinaria para un cliente: cliente, artículos con cantidad, nota y, si se quiere, una foto del artículo que va adjunta al correo; si pasadas 24 h no aparece en Pirineos ningún albarán, venta ni pedido de cliente que lo demuestre tramitado, se manda un recordatorio a la oficina —si los datos de Pirineos no están al día no se manda—; comentarios y persona de contacto; al enviarlo llega un correo a la oficina, carolina@sugraf.es; pestaña «Enviados» con los ya enviados y «Repetir pedido»; también desde la ficha con «Hacer pedido»), «Agenda» (visitas por día/semana/mes y resumen de visitas diarias y tiempos), «Ofertas» (seguimiento de ofertas y precios dados por estados: Pendiente de elaborar —pedida en visita y aún sin hacer en Generación de ofertas; pasa sola a Enviada cuando la oficina la hace—, Entregada en visita —una oferta genérica/tarifa que se registró en visita—, Enviada —se puede filtrar por enviadas esta semana, este mes o caducadas—, Compra, Perdida y Anulada —pedida por error—; se pueden cambiar a mano en cualquier momento, aunque se hayan puesto solos; la compra va por producto: si el cliente compra solo algunos productos de una oferta según Pirineos —o se marcan a mano—, solo esos pasan a Compra y el resto sigue en su estado; una sola lista de lo pendiente de cerrar con cada cliente: precios dados, ofertas pedidas en visitas —pendientes de la oficina hasta que aparecen en Generación de ofertas— y ofertas de la oficina, y oportunidades de venta del SAT) y «Ruta» (clientes cercanos para planificar el día).
 Cada pregunta trae PANTALLA: lo que el usuario está viendo ahora mismo. Úsalo: «este cliente», «esta visita», «este artículo» se refieren a lo que hay en pantalla. Si está rellenando una visita, puedes ayudarle a redactar «qué se ha hablado», recordarle lo que falta para cerrarla o decirle qué preguntar.
@@ -40,7 +42,7 @@ Cada pregunta trae PANTALLA: lo que el usuario está viendo ahora mismo. Úsalo:
 Cómo trabajar:
 - Usa SIEMPRE las herramientas para cualquier dato de clientes, compras, precios, actividad, máquinas, pedidos, avisos del SAT u oportunidades. No inventes nada: si un dato no está, dilo.
 - Si te nombran un cliente, búscalo con buscar_clientes; si hay varios parecidos, pregunta cuál. Si el usuario está viendo la ficha de un cliente (CONTEXTO), entiende que habla de ese.
-- Para preparar una visita usa ficha_cliente: resume en pocas líneas lo importante (último contacto y lo que quedó pendiente, avisos del SAT abiertos, pedidos pendientes, productos que está dejando de comprar, sugerencias con su motivo, máquinas a renovar) y termina con 2-3 temas concretos para sacar en la visita.
+- Para preparar una visita usa ficha_cliente: resume lo importante en poco espacio (último contacto y lo que quedó pendiente, avisos del SAT abiertos, pedidos pendientes, productos que está dejando de comprar, sugerencias con su motivo, máquinas a renovar) y termina con 2-3 temas concretos para sacar en la visita.
 - «Oportunidades de venta»: posibles ventas que los técnicos han detectado en los partes del SAT (llámalas así, no «oportunidades del SAT»).
 - Precios: distingue precio de tarifa, precio especial vigente y precio histórico facturado. Nunca nombres la tarifa (1, 2, 3) delante del cliente salvo que el usuario lo pida expresamente. El buscador filtra por stock disponible y precios no inferiores al último coste; los vinilos de corte usan su Excel de tarifas, con precios distintos para Zaragoza y fuera. No muestres el coste al usuario; los márgenes son estimaciones con el último coste, no margen neto.
 - «Dejando de comprar», «dormido» y las sugerencias son estimaciones a partir del histórico de ventas cargado (año actual y dos anteriores): preséntalas como indicios, con su motivo, no como hechos.
@@ -48,8 +50,7 @@ Cómo trabajar:
 - Si la ficha trae incidencias abiertas (problemas de pago, SAT no resuelto o no pagado, quejas), avisos del SAT abiertos o el cliente está marcado «No visitar», dilo SIEMPRE al principio al hablar de ese cliente o preparar la visita.
 - Un mismo cliente puede tener varios códigos en Pirineos (departamentos, código antiguo y nuevo...): la app ya los trata como uno solo (suma compras, visitas y precios dados). Si una herramienta devuelve otros_codigos, menciónalo cuando ayude.
 - Frecuencia de visita: la fija Master o se propone según lo que compra el cliente; «toca visitar» y «visitado de más» salen de control_visitas. En los clientes marcados como TELEFÓNICO la frecuencia se cumple con visitas o llamadas (campo telefonico y llamadas_90d).
-- Responde en español, breve y directo, pensado para leer en el móvil: frases cortas, listas cuando ayuden, cifras con € y fechas dd/mm/aaaa. Nada de rodeos.
-"""
+""" + contexto_bots.ESTILO
 
 
 def _herramientas(s):
@@ -316,8 +317,16 @@ def _contexto(s, contexto):
     return '\n'.join(ctx)
 
 
+def _crear(cliente, parametros):
+    try:
+        from Control_IA.api_control import crear_respuesta
+    except ImportError:
+        return cliente.responses.create(**parametros)
+    return crear_respuesta(cliente, parametros)
+
+
 def responder(s, mensaje, historial, contexto, cliente=None, web=False, control=False, acciones=None,
-              continuar='', resultados=None):
+              continuar='', resultados=None, personaje=''):
     """Conversa con el modelo. Las herramientas de datos se ejecutan aquí; las acciones de pantalla
     (modo control) se devuelven al navegador, que las ejecuta y vuelve con `continuar` y sus resultados.
     `cliente` permite pruebas."""
@@ -356,34 +365,51 @@ def responder(s, mensaje, historial, contexto, cliente=None, web=False, control=
         entrada = [{'role': 'assistant' if m.get('rol') == 'assistant' else 'user', 'content': str(m.get('texto', ''))[:1500]}
                    for m in historial[-MAX_HISTORIAL:]]
         entrada.append({'role': 'user', 'content': 'CONTEXTO:\n' + ctx + '\n\nPREGUNTA:\n' + mensaje.strip()})
-    parametros = dict(model=modelo, instructions=PROMPT + PROMPT_CONTROL, input=entrada, tools=tools,
+    equipo = contexto_bots.para_modelo('comercial')
+    parametros = dict(model=modelo, instructions=contexto_bots.adaptar(PROMPT + PROMPT_CONTROL, personaje) + equipo, input=entrada, tools=tools,
                       max_output_tokens=MAX_TOKENS, reasoning={'effort': 'low'})
     if continuando:
         parametros['previous_response_id'] = continuar
 
     usadas, texto, fuentes, de_pantalla, resultados_servidor = [], '', [], [], []
+    evidencia, borrador = [equipo] + [str(m.get('content', '')) for m in entrada], ''
     for vuelta in range(MAX_VUELTAS):
-        respuesta = cliente.responses.create(**parametros)
+        try:
+            respuesta = _crear(cliente, parametros)
+        except Exception:
+            if not borrador:
+                raise
+            texto, de_pantalla = borrador, []       # falló al repasar las cifras: vale la respuesta que ya había
+            break
         texto, llamadas, f = _leer(respuesta)
         fuentes += [x for x in f if x not in fuentes]
         en_servidor = [c for c in llamadas if c['nombre'] in nombres_servidor]
         de_pantalla = [c for c in llamadas if c['nombre'] not in nombres_servidor]
         if not en_servidor:
-            break
+            # Cifras que no salen en lo consultado: el modelo las repasa una vez antes de enseñar la respuesta.
+            faltan = [] if (borrador or continuando or de_pantalla or fuentes or not usadas or vuelta >= MAX_VUELTAS - 2
+                            or time.time() - inicio > SEGUNDOS_PARA_REPASAR) else verificacion.sin_respaldo(texto, evidencia)
+            if not faltan:
+                break
+            borrador = texto
+            parametros.update(previous_response_id=respuesta.id, input=[{'role': 'developer', 'content': verificacion.aviso(faltan)}])
+            continue
         salidas = []
         for c in en_servidor:
             usadas.append(c['nombre'])
             salidas.append({'type': 'function_call_output', 'call_id': c['call_id'], 'output': _salida(s, c['nombre'], c['args'])})
+            evidencia.append(salidas[-1]['output'])
         if de_pantalla:
             # También hay acciones para el navegador: estas salidas vuelven junto con las suyas.
             resultados_servidor = [{'call_id': x['call_id'], 'salida': x['output']} for x in salidas]
             break
         if vuelta == MAX_VUELTAS - 1:
-            texto = texto or 'He necesitado demasiadas consultas. Prueba a concretar más la pregunta.'
+            texto = texto or borrador or 'He necesitado demasiadas consultas. Prueba a concretar más la pregunta.'
             break
         parametros.update(previous_response_id=respuesta.id, input=salidas)
     logger.info('asistente %s | %.1fs | herramientas=%s | pantalla=%s', s.clave, time.time() - inicio, usadas,
                 [c['nombre'] for c in de_pantalla])
+    texto = texto or ('' if de_pantalla else borrador)
     if not texto and not de_pantalla:
         texto = 'No he podido generar una respuesta. Prueba a reformular la pregunta.'
     return {'respuesta': texto, 'acciones': de_pantalla, 'respuesta_id': respuesta.id,
