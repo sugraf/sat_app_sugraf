@@ -20,7 +20,7 @@
        borde: '#24508a', boton: '#1c3155', boton2: '#2a4675', texto: '#dbe6f3', suave: '#a9bcd6', apagado: '#7388aa'}
     : {color: '#006858', claro: '#00937c', luz: '#2fd9b8', rgb: '47,217,184', panel: '#062f29', fondo: '#04231f', caja: '#0b3f37', campo: '#0a3a33',
        borde: '#17695b', boton: '#0f4d43', boton2: '#156456', texto: '#e0f2ee', suave: '#a3cdc4', apagado: '#6f9a91'};
-  const foto = c => `/bot_${COMERCIAL ? '' : 'sat_'}${c}.png?v=2`;
+  const foto = c => `/bot_${COMERCIAL ? '' : 'sat_'}${c}.png?v=3`;
   const cara = () => `<img class="sbot-cara" src="${foto(clave())}" alt="" draggable="false">`;
 
   function elegir(c) {
